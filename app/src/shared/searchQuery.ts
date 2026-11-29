@@ -22,6 +22,11 @@ export type SearchOptions = { now?: Date; locale?: string; language?: string; pe
 const stopWords = new Set(['with', 'about', 'from', 'on', 'the', 'a', 'and', 'meeting'])
 export const searchWords = (text: string) => text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !stopWords.has(w))
 const parsers: Record<string, Chrono> = { en, de, fr, ja, pt, nl, ru, es, uk, it, sv, fi, vi, id, ar, 'zh-cn': hans, 'zh-tw': hant }
+// English with day-first regional settings (en-GB, nl-BE): Chrono's GB reads 10/11 as 10 November, but it also drops a
+// month name followed by two digits ("nov 10", "December 12") as a possible year. Search reads those as days, as for
+// en-US, so this is GB with en's month-name parser (the only other parser GB changes).
+const dayFirstEn = GB.clone()
+dayFirstEn.parsers = GB.parsers.map(p => 'shouldSkipYearLikeDate' in p ? en.parsers.find(q => 'shouldSkipYearLikeDate' in q)! : p)
 
 /** Calendar boundaries use local dates, including days that are not 24 hours long. */
 export function parseSearchQuery(query: string, { now = new Date(), locale = new Intl.DateTimeFormat().resolvedOptions().locale, language = locale }: SearchOptions = {}) {
@@ -60,7 +65,7 @@ export function parseSearchQuery(query: string, { now = new Date(), locale = new
     const dayFirst = fields.indexOf('day') < fields.indexOf('month')
     const lang = language.toLowerCase()
     let parser = parsers[lang] ?? parsers[lang.split('-')[0]] ?? en
-    if (parser === en && dayFirst) parser = GB
+    if (parser === en && dayFirst) parser = dayFirstEn
     const midnight = (c: ParsedComponents) => new Date(c.get('year')!, c.get('month')! - 1, c.get('day')!)
     for (const result of parser.parse(query, now)) {
       const start = midnight(result.start), last = midnight(result.end ?? result.start)
@@ -81,7 +86,7 @@ export function parseSearchQuery(query: string, { now = new Date(), locale = new
           start.setDate(start.getDate() - 7); last.setDate(last.getDate() - 7)
         }
       } else if (!result.start.isCertain('day')) continue
-      if (parser === en || parser === GB) {
+      if (parser === en || parser === dayFirstEn) {
         // Chrono accepts swapped numeric fields; keep the user's regional month/day order unambiguous.
         const numeric = [...result.text.matchAll(/\b(\d{1,2})\/(\d{1,2})(?:\/\d{4})?\b/g)]
         if (numeric.some(m => Number(m[dayFirst ? 2 : 1]) > 12)) continue

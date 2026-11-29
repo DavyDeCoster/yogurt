@@ -38,6 +38,15 @@ describe('search dates', () => {
     expect(parse('11/10', 'en-GB').date).toEqual({ start: at(10, 11), end: at(10, 12) })
   })
 
+  // Chrono's British English skips a month name followed by two digits as a possible year
+  it.each(['en-GB', 'nl-BE', 'en-US'])('reads a month name and a two-digit day as a day in English with %s settings', locale => {
+    for (const query of ['nov 10', 'November 10', 'standup nov 10th', '10 nov']) {
+      expect(parseSearchQuery(query, { now, locale, language: 'en' }).date).toEqual({ start: at(11, 10), end: at(11, 11) })
+    }
+    expect(parseSearchQuery('December 12', { now, locale, language: 'en' }).date).toEqual({ start: at(12, 12, 2025), end: at(12, 13, 2025) })
+    expect(parseSearchQuery('10/11', { now, locale, language: 'en' }).date).toEqual(locale === 'en-US' ? { start: at(10, 11), end: at(10, 12) } : { start: at(11, 10), end: at(11, 11) })
+  })
+
   it.each([
     ['today', 11, 12, 13], ['yesterday', 11, 11, 12],
     ['tuesday', 11, 10, 11], ['last tuesday', 11, 10, 11],
