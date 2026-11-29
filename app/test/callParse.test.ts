@@ -503,6 +503,71 @@ describe("Teams' talking mark on a Mac (#138)", () => {
   })
 })
 
+// ---- Teams in any language, from the tree's shape. Measured in Dutch Teams on Windows (new Teams 26304, 2026-11-29: a
+// meeting of two read with call-watch, names made up). My own tile is an image, "Video over mezelf, Name, Niet gedempt,
+// ..., Heeft contextmenu", with no name label inside, and the other person's tile is drawn inside it: a menu item "Name
+// Niet-geverifieerd, Contextmenu beschikbaar" (a guest; the badge has no comma) with the name as a label and the badge as
+// its own element. The People panel's rows carry element ids; the name is in roster-avatar-img-<id>. No word of these is
+// known to the reader: `words` swaps them for made-up ones to show it.
+type Words = { badge: string; hint: string; ownHint: string; myself: string; unmuted: string; role: string; list: string }
+const DUTCH: Words = { badge: 'Niet-geverifieerd', hint: 'Contextmenu beschikbaar', ownHint: 'Heeft contextmenu', myself: 'Video over mezelf', unmuted: 'Niet gedempt', role: 'Organisator', list: 'Deelnemers' }
+const MADE_UP: Words = { badge: 'Zorvek', hint: 'Plim taravo', ownHint: 'Taravo plim', myself: 'Kesh vimbo', unmuted: 'Lun dravi', role: 'Quellan', list: 'Vortisa' }
+const guestTile = (name: string, x: Words, guest = true) => node('menu item', { t: `${name}${guest ? ` ${x.badge}` : ''}, ${x.hint}`, c: ['fui-Flex', '___1hpaaze'] },
+  node('panel', { c: ['fui-Primitive', 'bkg_Mjc0NzA3MDA4dGVhbXN2aQ'] }), node('panel', { c: ['fui-Primitive', '___19sw0rl'] }),
+  node('panel', { c: ['fui-Primitive', '___jl63on0'] }, node('panel', { c: ['fui-Flex', 'vdi-occlusion', '___1d0k7eo'] },
+    node('panel', { c: ['fui-Flex', '___ylrf500'] }, node('panel', { c: ['___nq9nxu0'] }, node('label', { t: name })),
+      ...(guest ? [node('panel', { t: x.badge, c: ['fui-Flex', '___uyz8px0'] })] : [])))),
+  node('panel', { c: ['fui-Flex', '___dv8x4j0'] }))
+const ownImage = (name: string, x: Words, ...inside: AxNode[]) => node('image', { t: `${x.myself}, ${name}, ${x.unmuted}, video, ${x.ownHint}`, i: 'menurkn' }, ...inside)
+const rosterRow = (name: string, id: string, x: Words, role = '') => node('tree item', { t: `${name}${role ? `, ${role}` : ''}, ${x.unmuted}` },
+  node('panel', { i: `calling-roster-item-8:${id}`, t: `${name}, ${x.unmuted}` },
+    node('panel', { i: `roster-avatar-img-8:${id}`, d: name }, node('label', { t: name })),
+    ...(role ? [node('panel', { i: `roster-user-message-8:${id}` }, node('label', { t: role }))] : []),
+    node('image', { i: `roster-mic-button-8:${id}`, t: x.unmuted })))
+const roster = (x: Words, ...rows: AxNode[]) => node('tree', { t: x.list }, node('tree item', { t: '2' }), ...rows)
+const callWindow = (...inside: AxNode[]) => win(node('frame', { t: 'Weekly | Contoso | Microsoft Teams' },
+  node('panel', { i: 'app' }, node('tool bar', {}, node('push button', { i: 'microphone-button' })),
+    node('panel', {}, node('push button', { i: 'hangup-button' })), node('panel', {}, ...inside))), 'Weekly | Contoso | Microsoft Teams')
+
+describe('Teams in any language: tiles, my own tile and the People panel from their shape', () => {
+  for (const [lang, x] of [['Dutch', DUTCH], ['made-up words', MADE_UP]] as const) {
+    it(`reads a guest tile past its badge, and my own image tile by my name (${lang})`, () => {
+      const one = callWindow(ownImage('Alex Morgan', x, guestTile('Dana Smith', x)))
+      expect(readCall('teams', [one], { myNames: ['Alex Morgan'] })).toEqual({ speaking: [], participants: ['Dana Smith', 'Alex Morgan'], me: 'Alex Morgan' })
+      // without my name, my tile is no one: only the other person is read
+      expect(readCall('teams', [one]).participants).toEqual(['Dana Smith'])
+      expect(readCall('teams', [callWindow(guestTile('Ann Lee', x, false))]).participants).toEqual(['Ann Lee'])
+    })
+    it(`names the other side of a call of two (${lang})`, () => {
+      const samples = [0, 500, 1000].map((ms) => ({ ms, ...readCall('teams', [callWindow(ownImage('Alex Morgan', x, guestTile('Dana Smith', x)))], { myNames: ['Alex Morgan'] }) }))
+      expect(nameFor({ startMs: 0, endMs: 1500 }, samples, { myNames: ['Alex Morgan'] })).toBe('Dana Smith')
+    })
+    it(`reads the People panel by its element ids, the role and badge left out (${lang})`, () => {
+      const r = readCall('teams', [callWindow(roster(x, rosterRow('Alex Morgan', 'orgid:1', x, x.role), rosterRow('Dana Smith', 'teamsvisitor:2', x)))])
+      expect(r.participants).toEqual(['Alex Morgan', 'Dana Smith'])
+    })
+    it(`a tile with no name label is read when one of its words is someone the People panel shows (${lang})`, () => {
+      const bare = node('menu item', { t: `${x.badge}, Bo Park, ${x.unmuted}, ${x.hint}` })
+      const r = readCall('teams', [callWindow(bare, roster(x, rosterRow('Bo Park', 'orgid:3', x)))])
+      expect(r.participants).toEqual(['Bo Park'])
+      // with no one known, it names nobody: never a guess at which word is the name
+      expect(readCall('teams', [callWindow(bare)]).participants).toEqual([])
+    })
+  }
+  it('an image in the stage that is no one known is no person', () => {
+    expect(readCall('teams', [callWindow(node('image', { t: 'Dana Smith, Niet gedempt, Heeft contextmenu' }))]).participants).toEqual([])
+    expect(readCall('teams', [callWindow(node('image', { t: 'Niet gedempt' }))]).participants).toEqual([])
+  })
+  it('a label that runs on past the name into text the tile does not have is no name', () => {
+    const tile = node('menu item', { t: 'Dana Smithson, Plim taravo' }, node('label', { t: 'Dana Smith' }))
+    expect(readCall('teams', [callWindow(tile)]).participants).toEqual([])
+  })
+  it('hides the names in the log', () => {
+    const s = summarize([callWindow(ownImage('Alex Morgan', DUTCH, guestTile('Dana Smith', DUTCH)))], 80)
+    for (const secret of ['Alex', 'Dana', 'Contoso']) expect(s).not.toContain(secret)
+  })
+})
+
 describe('summarize: a short picture of the tree for the log', () => {
   it("counts roles and shows ids, classes and the app's own words, never a name or anything said", () => {
     const captions = node('AXGroup', { i: 'captions' }, node('AXStaticText', { v: 'we can sign the renewal with Acme on Friday' }))

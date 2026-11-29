@@ -236,15 +236,21 @@ function readMeet(windows: AxWindow[], o: { talkingClasses?: string[] }): CallRe
 
 // ---- Microsoft Teams (new Teams, com.microsoft.teams2, and classic) ----
 // Measured on Teams for Linux 2.28.0 (AT-SPI, Plasma Wayland): the People panel's "Attendees" tree has rows
-// "Name, Role, Muted|Unmuted" ("Dana Smith, Organizer, Unmuted"), and the row's section repeats it. Teams marks the
-// active speaker only with a ring: no word and no class in the tree. What is read is words only: those roster rows
-// (inside a tree or table named Participants/Attendees/People, so a chat or calendar line that happens to read like
-// one is never a person), an element labelled "Name, speaking" / "Name is speaking" / "Active speaker: Name" (other
-// builds), and "(You)" after the person's own name. When the roster is closed and nobody is marked, only a call of two
-// can be named (attribute.ts).
+// "Name, Role, Muted|Unmuted" ("Dana Smith, Organizer, Unmuted"), and the row's section repeats it, with no element ids;
+// Teams marks the active speaker only with a ring there. Those rows are read by their words (inside a tree or table
+// named Participants/Attendees/People, so a chat or calendar line that happens to read like one is never a person).
+// When nobody is marked talking, only a call of two can be named (attribute.ts).
 
-// Teams' words by language: English, then German (#83). The German ones are Teams' usual wording, not yet seen in a
-// real tree; a word that's off reads as nothing, never as a wrong name. Video tiles need no words at all (teamsTile).
+// Who is in the call is read from the tree's shape, in any language Teams speaks:
+// - a video tile holds its person's name as a label of its own, and that name is one of the tile's comma-separated
+//   words (whatever Teams puts around it: badges, "Myself video", the context-menu hint);
+// - the People panel's rows carry Teams' own element ids (roster-avatar-img-<id> holds the name);
+// - the person talking has a class on their tile (TEAMS_TALKING_CLASS), a 1:1 call has hold and transfer buttons, and
+//   its window is titled with the other person's name;
+// - my own tile is the one whose words hold one of my own names (Settings, the computer's full name).
+// The words below (English, German) are older signals kept for builds that give nothing else: a talking word, the mute
+// word a meeting's tiles carry, the roster rows of Teams for Linux, "(You)". They only ever add to what the shape says,
+// and no language is added to them: a word that's off reads as nothing, never as a wrong name.
 const TEAMS_SPEAKING = [
   /^(.{2,60}?)(?:,\s*|\s+is\s+)(?:speaking|talking)\b/i, /\b(?:active speaker|now speaking|speaking now)[:,]?\s+(.{2,60})$/i,
   /^(.{2,60}?),\s*spricht(?:\s+gerade)?(?:,|$)/i, /\b(?:aktive[rs]? sprecher(?:in)?|spricht gerade)[:,]?\s+(.{2,60})$/i,
@@ -260,12 +266,17 @@ const SELF_TAG = 'you|me|sie|du|ich'
 const SELF_LABEL = new RegExp(`^\\((?:${SELF_TAG})\\)$`, 'i')
 const TEAMS_ME = new RegExp(`^(.{2,60}?)\\s*\\((?:${SELF_TAG})\\)`, 'i')
 const cleanTeams = (s: string) => s.replace(new RegExp(`\\s*\\((?:organizer|presenter|guest|external|organisator(?:in)?|referent(?:in)?|gast|extern|${SELF_TAG})\\)`, 'gi'), '').replace(/[,.:;]+$/, '').trim()
+/** a text that can be a person's name: letters, no digits or phone signs, not too long */
+const nameLike = (s: string) => s.length >= 2 && s.length <= 60 && /\p{L}/u.test(s) && !/[+\d]/.test(s)
 
 /** the roles a roster row has: the People panel's tree, or a table/list in another build */
 const TEAMS_ROW = new Set(['tree item', 'table row', 'list item', 'row', 'AXRow'])
 /** a list that can hold the roster; its name says whether it does */
 const TEAMS_LIST = new Set(['tree', 'tree table', 'table', 'list', 'list box', 'outline', 'AXOutline', 'AXTable'])
 const TEAMS_LIST_NAME = /^(?:meeting )?(?:participants|attendees|people|in (?:this|the) meeting|teilnehm(?:er|ende)|personen|in dieser besprechung)(?![\p{L}])/iu
+/** the People panel's person in new Teams, by its element id (any language): "roster-avatar-img-8:orgid:<id>" holds the
+ * name, as its description or a label inside (Dutch Teams on Windows, 26304) */
+const TEAMS_ROSTER_NAME = 'roster-avatar-img-'
 
 /** whether an element sits in the People panel: a row, inside a list named Participants/Attendees/People */
 function inTeamsRoster(n: AxNode, up: AxNode[]): boolean {
@@ -285,13 +296,24 @@ function teamsPersona(label: string): { name: string; speaking: boolean } | null
   return { name, speaking: fields.some((f) => TEAMS_SAYS.test(f)) }
 }
 
-// The call window's video tiles (new Teams on Windows, #83: a German call): each tile is a menu item whose label starts
-// with the person's name, then Teams' words ("Name, Video ist aus, Kontextmenü ist verfügbar"), and it holds a label
-// with just the name. That shape is the same in every language, so the name comes from it and not from words. A menu
-// that opens (settings, a person's card) is drawn in Fluent's layer host and never read. In a 1:1 call (0.3.68) the tile's
-// text is the name alone; such a tile counts only in the call window (it has the hang-up button) and outside toolbars,
-// where a menu item that is just its label is a command.
+/** the name in a People panel row of new Teams, from its avatar element: its description, or the label inside */
+function rosterName(n: AxNode): string | null {
+  if (!n.i?.startsWith(TEAMS_ROSTER_NAME)) return null
+  let name = (n.d ?? n.t ?? '').normalize('NFKC').trim()
+  if (!name) walk(n, (x) => { if (!name && STATIC_TEXT.has(x.r)) name = texts(x)[0]?.normalize('NFKC').trim() ?? '' })
+  return nameLike(name) ? name : null
+}
+
+// The call window's video tiles (new Teams on Windows, #83: a German call; a Mac, #138; Dutch Teams on Windows): a tile is
+// a menu item (my own one an image in Dutch Teams on Windows) whose words hold the person's name as one of its
+// comma-separated parts, and it holds a label with just the name. Seen: "Name, Video ist aus, Kontextmenü ist verfügbar",
+// "Myself video, Bad network connection indicator, Name, ..., Has context menu", "Name Niet-geverifieerd, Contextmenu
+// beschikbaar" (a guest: the badge, its own element in the tile, run on with no comma). The name comes from that shape, so
+// the words around it can be in any language. A menu that opens (settings, a person's card) is drawn in Fluent's layer
+// host and never read. In a 1:1 call (0.3.68) the tile's text is the name alone; such a tile counts only in the call
+// window (it has the hang-up button) and outside toolbars, where a menu item that is just its label is a command.
 const TEAMS_TILE = new Set(['menu item', 'AXMenuItem'])
+const IMAGE = new Set(['image', 'AXImage'])
 /** Teams' talking mark (#83, found by a reporter in an 8-person English meeting on Windows): while someone talks, the
  * last child of their tile carries this class, and it moves with the purple speaker ring (34 of 35 readings). When they
  * stop it has other classes; a muted tile has no such child. The Mac's tree carries the page's classes too. */
@@ -312,93 +334,152 @@ const titleName = (title: string | undefined): string | null => {
 /** the mute word a meeting tile carries (#83: "Name, <meeting title>, stummgeschaltet, Kontextmenü ist verfügbar") */
 const TEAMS_MUTED = /^(?:muted|stummgeschaltet|mic(?:rophone)? (?:is )?off|mikrofon (?:ist )?aus)$/i
 const TEAMS_UNMUTED = /^(?:unmuted|stummschaltung aufgehoben|nicht stummgeschaltet|mic(?:rophone)? (?:is )?on|mikrofon (?:ist )?(?:an|ein))$/i
-/** the last words of every tile: a tile with no label inside (English Teams on Windows, 0.3.69) is "Name, ..., <this>" */
+/** the last words of a tile with no label inside (English Teams on Windows, 0.3.69): "Name, ..., <this>" */
 const TEAMS_HINT = /^(?:context menu is available|has context menu|kontextmenü ist verfügbar)$/i
 /** my own tile on a Mac starts with these words: "Myself video, Name, ..., Unmuted, Has context menu" (#138) */
-const TEAMS_MYSELF = /^myself video,\s*/i
-/** status badges Teams puts before the name: "Myself video, Bad network connection indicator, Name, ..." (#138). Never a name. */
+const TEAMS_MYSELF = /^myself video$/i
+/** status badges Teams puts before the name: "Myself video, Bad network connection indicator, Name, ..." (#138). Never a
+ * name; needed only where the tile has no name label (a tile with one is read from its shape) */
 const TEAMS_BADGE = /^(?:[^,]*\b(?:network|connection|netzwerk|verbindung)\b[^,]*|[^,]*\bindicator|(?:raised hand|hand raised|pinned|spotlighted))\s*(?:,\s*|$)/i
 /** my own tile's label adds a short word after the name: "Christa, Ich" */
 const OWN_LABEL = /^(.+?),\s*(\p{L}{1,5})$/u
 
-/** a video tile's person, or null when the menu item isn't one. muted: null when the tile says nothing either way */
-function teamsTile(n: AxNode, alone: boolean): { name: string; speaking: boolean; me: boolean; muted: boolean | null } | null {
-  const full = (n.t ?? n.d ?? '').normalize('NFKC').trim()
-  const myself = TEAMS_MYSELF.test(full)
-  let label = full.replace(TEAMS_MYSELF, '')
-  while (TEAMS_BADGE.test(label)) label = label.replace(TEAMS_BADGE, '')
+type Tile = { name: string; speaking: boolean; me: boolean; muted: boolean | null }
+const fieldsOf = (s: string) => s.normalize('NFKC').trim().split(/\s*,\s*/).filter(Boolean)
+
+/** the texts inside a tile, not counting another tile drawn inside it (Dutch Teams on Windows draws the other person's
+ * tile inside my own image) */
+function tileTexts(n: AxNode): { inner: string[]; heads: string[] } {
   const inner: string[] = [], heads: string[] = []
-  walk(n, (x) => {
-    if (x === n) return
-    const said = texts(x).map((t) => t.normalize('NFKC').trim())
-    inner.push(...said)
-    if (STATIC_TEXT.has(x.r)) heads.push(...said)
-  })
+  const go = (x: AxNode) => {
+    if (x !== n && TEAMS_TILE.has(x.r)) return
+    if (x !== n) {
+      const said = texts(x).map((t) => t.normalize('NFKC').trim()).filter(Boolean)
+      inner.push(...said)
+      if (STATIC_TEXT.has(x.r)) heads.push(...said)
+    }
+    for (const k of x.k ?? []) go(k)
+  }
+  go(n)
+  return { inner, heads }
+}
+
+/** what the words after the name say: talking, muted (null when they say nothing either way) */
+const tileState = (after: string[]) => ({ speaking: after.some((f) => TEAMS_SAYS.test(f)), muted: after.length ? after.some((f) => TEAMS_MUTED.test(f)) : null })
+
+/**
+ * A video tile's person from its shape: the label inside that is one of the tile's comma-separated words, or that word
+ * with another text of the tile run on ("Name Niet-geverifieerd"). Null when the element isn't one.
+ */
+function teamsTile(n: AxNode, alone: boolean, mine: Set<string>): Tile | null {
+  const label = (n.t ?? n.d ?? '').normalize('NFKC').trim()
+  const fields = fieldsOf(label)
+  // an image is a tile only with several words (my own in Dutch Teams on Windows); a plain picture never is
+  if (IMAGE.has(n.r) && fields.length < 2) return null
+  const { inner, heads } = tileTexts(n)
+  const myself = fields.some((f) => TEAMS_MYSELF.test(f))
   for (const raw of heads) {
     // my own tile: its label is "Name, Ich" and the tile reads "Name, ..."
     const own = OWN_LABEL.exec(raw)
-    const head = own && !label.startsWith(raw) && label.startsWith(`${own[1]},`) ? own[1] : raw
-    if (!head || !label.startsWith(head) || (head === label && !alone)) continue
-    // what Teams puts after a name in brackets ("Jonas Weber (Contoso GmbH), ...") is not part of the label
-    let rest = label.slice(head.length)
-    rest = rest.replace(/^\s*\([^()]*\)(?=\s*,)/, '')
-    // the rest is Teams' words after a comma, or another text of the tile run together with the name, or nothing
-    if (rest && !/^\s*,/.test(rest) && !inner.includes(rest.trim())) continue
+    const head = own && !fields.includes(raw) && fields.includes(own[1]) ? own[1] : raw
+    if (!head || (head === label && !alone)) continue
+    // the name's word, perhaps with what Teams puts after a name in brackets ("Jonas Weber (Contoso GmbH)") or another
+    // text of the tile run on (a guest's badge)
+    const at = fields.findIndex((f) => {
+      if (f === head) return true
+      if (!f.startsWith(head)) return false
+      const rest = f.slice(head.length).trim()
+      return /^\([^()]*\)$/.test(rest) || inner.some((t) => t !== raw && t === rest)
+    })
+    // a label that runs on into text the tile doesn't have is no name ("Dana Smith" in "Dana Smithson, ...")
+    if (at < 0) continue
     const name = cleanTeams(head)
-    if (name.length < 2 || name.length > 60 || !/\p{L}/u.test(name) || /[+\d]/.test(name)) continue
-    const fields = rest.split(/\s*,\s*/).filter(Boolean)
-    return { name, speaking: fields.some((f) => TEAMS_SAYS.test(f)), me: myself || head !== raw || TEAMS_ME.test(head), muted: fields.length ? fields.some((f) => TEAMS_MUTED.test(f)) : null }
+    if (!nameLike(name)) continue
+    const after = fields.slice(at + 1)
+    return { name, ...tileState(after), me: myself || head !== raw || TEAMS_ME.test(head) || mine.has(low(name)) }
   }
-  // no label with the name inside (none, or "(You)" on my own tile, #83 18:30): the name is the first of the tile's words
-  // when they end with Teams' context-menu hint. A label that starts the words but runs on is no name.
-  const fields = label.split(/\s*,\s*/)
-  if (heads.some((h) => h && label.startsWith(h)) || fields.length < 3 || !TEAMS_HINT.test(fields.at(-1)!)) return null
-  const name = cleanTeams(fields[0])
-  if (name.length < 2 || name.length > 60 || !/\p{L}/u.test(name) || /[+\d]/.test(name)) return null
-  const rest = fields.slice(1)
-  const mine = myself || TEAMS_ME.test(fields[0]) || heads.some((h) => SELF_LABEL.test(h))
-  return { name, speaking: rest.some((f) => TEAMS_SAYS.test(f)), me: mine, muted: rest.some((f) => TEAMS_MUTED.test(f)) }
+  // no label with the name inside (none, or "(You)" on my own tile, #83 18:30), in a build whose words are known: the name
+  // is the first word when the words end with Teams' context-menu hint
+  let words = label.replace(/^myself video,\s*/i, '')
+  while (TEAMS_BADGE.test(words)) words = words.replace(TEAMS_BADGE, '')
+  const rest = fieldsOf(words)
+  if (heads.some((h) => h && words.startsWith(h)) || rest.length < 3 || !TEAMS_HINT.test(rest.at(-1)!)) return null
+  const name = cleanTeams(rest[0])
+  if (!nameLike(name)) return null
+  return { name, ...tileState(rest.slice(1)), me: myself || TEAMS_ME.test(rest[0]) || heads.some((h) => SELF_LABEL.test(h)) || mine.has(low(name)) }
+}
+
+/**
+ * A tile with no name label inside, in any language: one of its words is a person already known (another tile, the
+ * People panel, my own names). Only words that are a whole name count, so a tile never names someone not seen elsewhere.
+ */
+function knownTile(n: AxNode, known: Map<string, string>, mine: Set<string>): Tile | null {
+  const fields = fieldsOf(n.t ?? n.d ?? '')
+  if (fields.length < 2) return null
+  const at = fields.findIndex((f) => known.has(low(cleanTeams(f))))
+  if (at < 0) return null
+  const name = known.get(low(cleanTeams(fields[at])))!
+  return { name, ...tileState(fields.slice(at + 1)), me: mine.has(low(name)) || fields.slice(0, at).some((f) => TEAMS_MYSELF.test(f)) }
 }
 
 /** what a tile's video image says about mute, by the names among its words: "..., Unmuted, video is on, ..., Dana Smith" */
 function imageMutes(n: AxNode, into: Map<string, boolean>) {
-  const fields = (n.t ?? n.d ?? '').normalize('NFKC').split(/\s*,\s*/).filter(Boolean)
+  const fields = fieldsOf(n.t ?? n.d ?? '')
   const muted = fields.some((f) => TEAMS_MUTED.test(f)), unmuted = fields.some((f) => TEAMS_UNMUTED.test(f))
   if (muted === unmuted) return
   for (const f of fields) into.set(low(f), muted)
 }
 
-function readTeams(windows: AxWindow[]): CallReading {
+function readTeams(windows: AxWindow[], myNames: string[] = []): CallReading {
   const speaking: string[] = [], participants: string[] = []
+  const mine = new Set(myNames.map(low).filter(Boolean))
   let me: string | null = null, byMute = false
   for (const w of windows) {
-    let call = false, oneToOne = false, unread = false
-    const states: Array<{ name: string; muted: boolean | null; me: boolean }> = []
+    let call = false, oneToOne = false, unread = false, ids = false
+    const states: Tile[] = []
     const mutes = new Map<string, boolean>()
-    walk(w.tree, (n) => { if (n.i === 'hangup-button') call = true; if (n.i && TEAMS_ONE_TO_ONE.has(n.i)) oneToOne = true })
+    walk(w.tree, (n) => { if (n.i === 'hangup-button') call = true; if (n.i && TEAMS_ONE_TO_ONE.has(n.i)) oneToOne = true; if (n.i?.startsWith(TEAMS_ROSTER_NAME)) ids = true })
     const tiles: string[] = []
+    /** tile-shaped elements of the stage no name was read from: looked at again once everyone known is */
+    const later: AxNode[] = []
+    const add = (tile: Tile, n: AxNode) => {
+      if (talkingMark(n)) tile.speaking = true
+      participants.push(tile.name); tiles.push(tile.name); states.push(tile)
+      if (tile.speaking) speaking.push(tile.name)
+      if (tile.me) me = tile.name
+    }
     walk(w.tree, (n, up) => {
       if (n.i === TEAMS_POPUPS || up.some((a) => a.i === TEAMS_POPUPS)) return
       const inStage = call && !up.some((a) => TEAMS_BARS.has(a.r))
-      if (inStage && (n.r === 'image' || n.r === 'AXImage')) imageMutes(n, mutes)
-      const tile = TEAMS_TILE.has(n.r) ? teamsTile(n, inStage) : null
-      if (tile && talkingMark(n)) tile.speaking = true
-      if (tile) { participants.push(tile.name); tiles.push(tile.name); states.push(tile); if (tile.speaking) speaking.push(tile.name); if (tile.me) me = tile.name }
-      // a tile-shaped menu item ("..., ..., ...") whose person couldn't be read: who is muted can't be told
-      else if (inStage && TEAMS_TILE.has(n.r) && (n.t ?? '').split(',').length >= 3) unread = true
-      const roster = inTeamsRoster(n, up)
+      if (inStage && IMAGE.has(n.r)) imageMutes(n, mutes)
+      const tile = TEAMS_TILE.has(n.r) || (inStage && IMAGE.has(n.r)) ? teamsTile(n, inStage, mine) : null
+      if (tile) add(tile, n)
+      else if (inStage && (TEAMS_TILE.has(n.r) || IMAGE.has(n.r)) && fieldsOf(n.t ?? n.d ?? '').length >= 2) later.push(n)
+      const person = rosterName(n)
+      if (person) participants.push(person)
+      // the People panel's words, for builds without its element ids (Teams for Linux)
+      const roster = !ids && inTeamsRoster(n, up)
       for (const label of texts(n)) {
         for (const re of TEAMS_SPEAKING) { const m = re.exec(label); if (m) { const name = cleanTeams(m[1]); if (name.length >= 2 && !/^(you|me|sie|du|ich)\b/i.test(name)) speaking.push(name) } }
         const persona = roster ? teamsPersona(label) : null
         if (persona) { participants.push(persona.name); if (persona.speaking) speaking.push(persona.name) }
-        const mine = roster ? TEAMS_ME.exec(label) : null
-        if (mine) { me = cleanTeams(mine[1]); participants.push(me) }
+        const self = inTeamsRoster(n, up) ? TEAMS_ME.exec(label) : null
+        if (self) { me = cleanTeams(self[1]); participants.push(me) }
       }
     })
+    // tiles with no name label: one of their words is someone already known, or me
+    const known = new Map([...participants, ...myNames].filter(Boolean).map((p) => [low(p), p] as const))
+    const read = new Set(tiles.map(low))
+    for (const n of later) {
+      const tile = knownTile(n, known, mine)
+      if (tile && !read.has(low(tile.name))) { read.add(low(tile.name)); add(tile, n) }
+      // a tile-shaped menu item ("..., ..., ...") whose person couldn't be read: who is muted can't be told
+      else if (!tile && TEAMS_TILE.has(n.r) && fieldsOf(n.t ?? '').length >= 3) unread = true
+    }
     // A 1:1 call has one other person, so the call's sound is theirs, marked or not. The title says who; a tile alone
     // does when the title can't. A tile and a title that disagree name nobody.
     if (call && oneToOne && !speaking.length) {
-      const others = uniq(tiles).filter((t) => !me || low(t) !== low(me))
+      const others = uniq(tiles).filter((t) => (!me || low(t) !== low(me)) && !mine.has(low(t)))
       const titled = titleName(w.title)
       const other = titled ? (!others.length || others.some((t) => low(t) === low(titled)) ? titled : null) : others.length === 1 ? others[0] : null
       if (other) { speaking.push(other); participants.push(other) }
@@ -409,13 +490,15 @@ function readTeams(windows: AxWindow[]): CallReading {
     if (call && !oneToOne && !speaking.length && !unread) {
       // the video image's word wins over a tile that says nothing
       for (const t of states) { const m = mutes.get(low(t.name)); if (m !== undefined) t.muted = m }
-      const others = states.filter((t) => !t.me && (!me || low(t.name) !== low(me)))
+      const others = uniqTiles(states).filter((t) => !t.me && (!me || low(t.name) !== low(me)))
       const open = others.filter((t) => t.muted === false)
       if (others.length >= 2 && others.every((t) => t.muted !== null) && open.length === 1) { speaking.push(open[0].name); byMute = true }
     }
   }
   return { speaking: uniq(speaking), participants: uniq(participants.filter((p) => p.length >= 2)), me, ...(byMute ? { byMute } : {}) }
 }
+/** each person's tile once (a name can show twice: a tile and a video image inside it) */
+const uniqTiles = (ts: Tile[]) => [...new Map(ts.map((t) => [low(t.name), t])).values()]
 
 // ---- Webex desktop app ----
 // The meeting's Participants outline contains participant rows. Older Webex builds expose AXCell rows backed by
@@ -462,8 +545,8 @@ function readWebex(windows: AxWindow[]): CallReading {
 }
 
 /** What the call app shows right now */
-export function readCall(kind: CallKind, windows: AxWindow[], o: { talkingClasses?: string[] } = {}): CallReading {
-  return kind === 'zoom' ? readZoom(windows) : kind === 'meet' ? readMeet(windows, o) : kind === 'webex' ? readWebex(windows) : readTeams(windows)
+export function readCall(kind: CallKind, windows: AxWindow[], o: { talkingClasses?: string[]; /** the person's own names: tells my own Teams tile in any language */ myNames?: string[] } = {}): CallReading {
+  return kind === 'zoom' ? readZoom(windows) : kind === 'meet' ? readMeet(windows, o) : kind === 'webex' ? readWebex(windows) : readTeams(windows, o.myNames)
 }
 
 /**
@@ -473,8 +556,8 @@ export function readCall(kind: CallKind, windows: AxWindow[], o: { talkingClasse
 /** words the call apps write themselves: their status, roles, lists and controls. Anything else may be a name, a caption
  * or a document title, and stays out of the log */
 const APP_WORDS = new Set([...ZOOM.flat().map(low), ...TALKING.map(low), 'zoom meeting', 'zoom webinar', 'meeting', 'meet', 'microsoft teams',
-  'you', 'context menu is available', 'kontextmenü ist verfügbar', 'leave', 'leave call', 'hang up', 'end call', 'mute mic', 'unmute mic', 'mute my audio', 'unmute my audio', 'participants', 'attendees', 'people'])
-const appWord = (x: string) => APP_WORDS.has(low(x)) || OTHER_STATUS.test(x) || TEAMS_STATUS.test(x) || TEAMS_ROLE.test(x) || TEAMS_SAYS.test(x)
+  'you', 'context menu is available', 'kontextmenü ist verfügbar', 'leave', 'leave call', 'hang up', 'end call', 'mute mic', 'unmute mic', 'mute my audio', 'unmute my audio', 'participants', 'attendees', 'people', 'myself video'])
+const appWord = (x: string) => APP_WORDS.has(low(x)) || OTHER_STATUS.test(x) || TEAMS_STATUS.test(x) || TEAMS_ROLE.test(x) || TEAMS_SAYS.test(x) || TEAMS_HINT.test(x)
 
 /** Text for the log: the app's own words kept, every other piece shown only by its length ("‹10›, Active speaker") */
 export function redact(text: string): string {

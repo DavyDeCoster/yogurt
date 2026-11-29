@@ -411,6 +411,23 @@ describe('hookCallNames', () => {
     expect(s.logs.join('\n')).not.toContain('Dana Smith')
   })
 
+  it('pictures the window once more when no one is read 30 s into the call: the first reading can be a half-filled page', () => {
+    const s = setup({ app: 'Teams' })
+    s.start()
+    const bare = { r: 'frame', k: [{ r: 'push button', i: 'hangup-button', t: 'Leave' }] }
+    const full = { r: 'frame', k: [{ r: 'push button', i: 'hangup-button', t: 'Leave' }, { r: 'menu item', t: 'Dana Smith, some words Teams uses' }] }
+    const read = (t: number, tree: AxNode) => s.emit({ t, app: 'ms-teams.exe', windows: [{ title: 'Weekly | Microsoft Teams', tree }] })
+    read(1_000_000, bare)
+    read(1_020_000, full)
+    read(1_030_000, full)
+    read(1_040_000, full)
+    const pictures = s.logs.filter((l) => l.startsWith('call names: reading ms-teams.exe (teams)'))
+    expect(pictures).toHaveLength(2)
+    expect(pictures[1]).toMatch(/^call names: reading ms-teams\.exe \(teams\), no one read after 30 s, its window in short:/)
+    expect(pictures[1]).toContain('menu item')
+    expect(s.logs.join('\n')).not.toContain('Dana Smith')
+  })
+
   it('pictures a Meet window again the first time someone is marked talking, deep enough to show the tiles: the lobby shows people too (#112)', () => {
     const s = setup({ app: 'Chrome' })
     s.start()
