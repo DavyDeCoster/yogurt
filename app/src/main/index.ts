@@ -1486,5 +1486,7 @@ app.whenReady().then(() => {
   app.on('activate', showMain)
 })
 
-// on a Mac Yogurt lives on in the menu bar, so it still notices calls; Quit is in its menu
-app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
+// Yogurt lives on in the menu bar / notification area with no window, so it still notices calls; Quit is in its menu.
+// The listener must stay (without one Electron quits by itself). Quitting here on Windows ended a Yogurt started at
+// login: its main window never opened, so clicking "Take notes" on the call card closed its only window and quit.
+app.on('window-all-closed', () => {})
