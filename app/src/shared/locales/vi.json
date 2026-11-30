@@ -838,5 +838,13 @@
   "You can generate each summary when you are ready.": "Bạn có thể tạo từng bản tóm tắt khi sẵn sàng.",
   "You can transcribe this call when you are ready.": "Bạn có thể chép lời cuộc gọi này khi sẵn sàng.",
   "You can generate a summary when you are ready.": "Bạn có thể tạo bản tóm tắt khi sẵn sàng.",
-  "Battery, live transcript": "pin, chép lời trực tiếp"
+  "Battery, live transcript": "pin, chép lời trực tiếp",
+  "During the call when plugged in": "Trong cuộc gọi khi đang cắm sạc",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt chép lời trong lúc bạn ghi âm khi máy tính đang cắm sạc, và sau khi bạn dừng ghi âm khi máy chạy bằng pin.",
+  "Wait for the charger to transcribe": "Chờ cắm sạc rồi mới chép lời",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Khi chạy bằng pin, việc chép lời do Yogurt tự bắt đầu sẽ chờ đến khi máy tính được cắm sạc. Việc chép lời do bạn tự bắt đầu sẽ chạy ngay.",
+  "Waiting for the charger": "Đang chờ cắm sạc",
+  "Transcribe now": "Chép lời ngay",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Đã dừng chép lời trực tiếp vì máy tính đang chạy bằng pin. Yogurt sẽ hoàn tất bản chép lời sau cuộc gọi.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Máy tính đang chạy bằng pin, nên Yogurt sẽ chép lời cuộc gọi này sau khi bạn dừng ghi âm."
 }

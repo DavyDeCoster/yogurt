@@ -892,5 +892,13 @@
   "You can generate each summary when you are ready.": "Voit luoda kunkin yhteenvedon, kun olet valmis.",
   "You can transcribe this call when you are ready.": "Voit litteroida tämän puhelun, kun olet valmis.",
   "You can generate a summary when you are ready.": "Voit luoda yhteenvedon, kun olet valmis.",
-  "Battery, live transcript": "akku, reaaliaikainen litterointi"
+  "Battery, live transcript": "akku, reaaliaikainen litterointi",
+  "During the call when plugged in": "Puhelun aikana, kun laturi on kytketty",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt litteroi tallennuksen aikana, kun tietokone on kytketty laturiin, ja tallennuksen lopettamisen jälkeen, kun se toimii akulla.",
+  "Wait for the charger to transcribe": "Odota laturia ennen litterointia",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Akulla toimiessa Yogurtin itse käynnistämä litterointi odottaa, kunnes tietokone kytketään laturiin. Itse käynnistämäsi litterointi alkaa heti.",
+  "Waiting for the charger": "Odotetaan laturia",
+  "Transcribe now": "Litteroi nyt",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Reaaliaikainen litterointi pysähtyi, koska tietokone toimii akulla. Yogurt viimeistelee litteroinnin puhelun jälkeen.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Tietokone toimii akulla, joten Yogurt litteroi tämän puhelun, kun lopetat tallennuksen."
 }

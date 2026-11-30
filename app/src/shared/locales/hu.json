@@ -871,5 +871,13 @@
   "You can generate each summary when you are ready.": "Minden összefoglalót elkészíthet, amikor készen áll.",
   "You can transcribe this call when you are ready.": "Ennek a hívásnak az átiratát elkészítheti, amikor készen áll.",
   "You can generate a summary when you are ready.": "Összefoglalót készíthet, amikor készen áll.",
-  "Battery, live transcript": "akkumulátor, élő átirat"
+  "Battery, live transcript": "akkumulátor, élő átirat",
+  "During the call when plugged in": "A hívás alatt, ha töltőn van",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "A Yogurt felvétel közben ír átiratot, ha a számítógép töltőn van, és a felvétel leállítása után, ha akkumulátorról működik.",
+  "Wait for the charger to transcribe": "Átírás előtt várjon a töltőre",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Akkumulátoron a Yogurt által magától indított átírás megvárja, amíg a számítógépet töltőre teszi. Amit Ön indít el, az azonnal fut.",
+  "Waiting for the charger": "Várakozás a töltőre",
+  "Transcribe now": "Átírás most",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Az élő átírás leállt, mert a számítógép akkumulátorról működik. A Yogurt a hívás után befejezi az átiratot.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "A számítógép akkumulátorról működik, ezért a Yogurt a felvétel leállítása után írja át ezt a hívást."
 }

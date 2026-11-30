@@ -38,12 +38,17 @@ function run(list: Hook[], m: RecordingStart) {
 }
 
 let timing: () => Settings = () => ({})
-export function initMeetings(s: Store, settings: () => Settings | boolean = () => ({})) {
+let onBattery = () => false
+export function initMeetings(s: Store, settings: () => Settings | boolean = () => ({}), battery: () => boolean = () => false) {
   store = s; timing = () => { const value = settings(); return typeof value === 'boolean' ? { liveTranscript: value } : value }
+  onBattery = battery
   active = null; clock = null; pendingStops.clear()
 }
 function recordingMode(previous?: Meeting) {
-  const settings = timing(), transcribe = transcriptionTimingSetting(settings)
+  const settings = timing(), timingNow = transcriptionTimingSetting(settings)
+  // During the call when plugged in: a call that starts on battery is transcribed after it
+  const onPower = timingNow === 'live-on-power' && onBattery()
+  const transcribe = timingNow === 'live-on-power' ? (onPower ? 'after-call' : 'live') : timingNow
   const pending = previous?.transcriptionDeferred && previous.transcriptionPending
   // Appending live lines beyond an unfinished batch would skip the earlier audio on its next pass.
   return {
@@ -51,7 +56,16 @@ function recordingMode(previous?: Meeting) {
     transcriptionDeferred: transcribe !== 'live' || !!pending,
     ...(transcribe !== 'live' || pending ? { transcriptionPending: true } : {}),
     transcriptionState: transcribe === 'manual' || (pending && previous.transcriptionState === 'manual') ? 'manual' as const : null,
+    powerDeferred: onPower || (!!pending && !!previous.powerDeferred),
   }
+}
+/**
+ * During the call when plugged in, and the computer was unplugged: the rest of this call is transcribed from its
+ * recording after it ends (the caller has stopped the live transcriber). Plugging in again doesn't bring live back.
+ */
+export function deferActiveTranscription(id: string): Meeting | undefined {
+  if (!store || active?.id !== id || active.state !== 'recording' || active.transcriptionDeferred) return undefined
+  return update(id, { transcriptionDeferred: true, transcriptionPending: true, powerDeferred: true })
 }
 export const activeMeeting = (): Meeting | null => active
 export const stopSavePending = (id: string): boolean => pendingStops.has(id)

@@ -14,7 +14,7 @@ export class WidgetModel {
   private noMic(): string {
     return this.os === 'win32' ? t("Yogurt can't hear your mic. Turn on microphone access for desktop apps in Windows Settings.") : t("Yogurt can't hear your mic. Check your sound settings.")
   }
-  private m: { id: string; title: string; startedAt: number; transcriptionManual?: boolean; transcriptionDeferred?: boolean } | null = null
+  private m: { id: string; title: string; startedAt: number; transcriptionManual?: boolean; transcriptionDeferred?: boolean; transcriptionBattery?: boolean } | null = null
   private kind: 'recording' | 'captured' = 'recording'
   private endedAt = 0
   private missingAudio = new Set<'mic' | 'systemAudio'>()
@@ -29,7 +29,7 @@ export class WidgetModel {
   /** the recording stopped by itself because the call ended */
   private byCall = false
 
-  start(m: { id: string; title: string; startedAt: number; transcriptionManual?: boolean; transcriptionDeferred?: boolean }) {
+  start(m: { id: string; title: string; startedAt: number; transcriptionManual?: boolean; transcriptionDeferred?: boolean; transcriptionBattery?: boolean }) {
     this.m = m; this.micState = 'on'; this.kind = 'recording'
     this.missingAudio.clear(); this.textHint = null; this.hiccupUntil = 0; this.crashed = false; this.savePending = false
     this.pausedAt = null; this.pausedMs = 0; this.byCall = false
@@ -40,8 +40,10 @@ export class WidgetModel {
   warn(code: WarnCode | TranscribeWarn) {
     if (code === 'no-system-audio' || code === 'no-mic') this.missingAudio.add(code === 'no-mic' ? 'mic' : 'systemAudio')
     // a pause says the most: nothing more comes live, so a later hint never replaces it
-    else if (code === 'live-paused') this.textHint = code
-    else if ((code === 'transcribe-failed' || code === 'no-speech-model' || code === 'falling-behind') && this.textHint !== 'live-paused') this.textHint = code
+    // on battery says why, so it wins over a pause for speed too
+    else if (code === 'battery-paused') this.textHint = code
+    else if (code === 'live-paused') { if (this.textHint !== 'battery-paused') this.textHint = code }
+    else if ((code === 'transcribe-failed' || code === 'no-speech-model' || code === 'falling-behind') && this.textHint !== 'live-paused' && this.textHint !== 'battery-paused') this.textHint = code
   }
   /** the helper was restarted: it records again */
   hiccup(now: number) { this.hiccupUntil = now + HICCUP_MS }
@@ -73,6 +75,7 @@ export class WidgetModel {
       else if (!muted && this.missingAudio.size === 2) note = { tone: 'hint', code: 'no-mic', missingAudio: ['mic', 'systemAudio'], text: this.mac ? t("Yogurt can't hear your microphone or the call. Turn on microphone and call audio in System Settings.") : this.noMic() }
       else if (!muted && this.missingAudio.has('mic')) note = { tone: 'hint', code: 'no-mic', text: this.mac ? t("Yogurt can't hear your mic. Allow it in System Settings.") : this.noMic() }
       else if (this.missingAudio.has('systemAudio')) note = { tone: 'hint', code: 'no-system-audio', text: this.mac ? t("Yogurt can't hear the call audio. Allow it in System Settings.") : t("Yogurt can't hear the call audio on this computer.") }
+      else if (this.textHint === 'battery-paused') note = { tone: 'hint', text: t('Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.') }
       else if (this.textHint === 'live-paused') note = { tone: 'hint', text: t('Live transcription paused. Yogurt will finish the transcript from the recording after the meeting.') }
       else if (this.textHint === 'transcribe-failed') note = { tone: 'hint', text: t('Some lines are missing for now. Yogurt will fill them in from the recording after the meeting.') }
       else if (this.textHint === 'no-speech-model') note = { tone: 'hint', text: t("The speech model isn't ready yet, so only audio is being saved.") }
@@ -83,6 +86,7 @@ export class WidgetModel {
     return {
       ...(this.micState !== 'on' ? { micState: this.micState } : {}),
       ...(m.transcriptionManual ? { transcriptionManual: true } : {}),
+      ...(m.transcriptionBattery ? { transcriptionBattery: true } : {}),
       ...(m.transcriptionDeferred ? { transcriptionDeferred: true } : {}),
       kind: this.kind, meetingId: m.id, title: m.title,
       elapsedMs: Math.max(0, end - m.startedAt - this.pausedMs), at: now, note, crashed: this.crashed,

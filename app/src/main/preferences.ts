@@ -1,5 +1,6 @@
 import { BrowserWindow, ipcMain, nativeTheme } from 'electron'
 import { detectsMeetings, includesRecordingCredit, loadSettings, localeOf, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting, transcriptionTimingSetting, summaryTimingSetting } from './settings'
+import { TRANSCRIPTION_TIMINGS, type TranscriptionTiming } from '../shared/types'
 import { systemLocale } from './locale'
 import { PERMISSION_KINDS, type PermissionKind, type Permissions } from './permissions'
 import { firstRunPlan, missing, nudge } from '../shared/onboarding'
@@ -31,7 +32,11 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   /** the permissions this computer has (supportedKinds in platform.ts); a Mac has them all */
   kinds?: readonly PermissionKind[]; os?: string
   /** Windows and Linux: whether a calendar link is connected (the first run asks for one while none is) */
-  calendarLinked?: () => boolean }) {
+  calendarLinked?: () => boolean
+  /** Wait for the charger was switched: work held for it (or running on battery) is looked at again */
+  waitForChargerChanged?: (on: boolean) => void
+  /** whether this computer has a battery (Settings shows the battery choices only then), and when that is known */
+  battery?: { has(): boolean; ready: Promise<unknown> } }) {
   const kinds = d.kinds ?? PERMISSION_KINDS
   const os = d.os ?? process.platform
   let plan: Promise<OnboardingPlan> | undefined
@@ -62,9 +67,12 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     // what the Mac says, so a change in System Settings shows here
     // locale: every window (main, card, widget) shows the interface language
     // language: the one picked ('' is the Mac's); locale: the one in use; systemLocale: the Mac's, for the picker
-    return { detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), summaryTiming: summaryTimingSetting(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
+    return { detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), waitForCharger: s.waitForCharger === true, hasBattery: !!d.battery?.has(), summaryTiming: summaryTimingSetting(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
   }
-  ipcMain.handle('settings:get', read)
+  // the battery check asks the system once at launch; Settings waits a moment for it rather than flicker the battery rows in
+  const battery = d.battery
+  ipcMain.handle('settings:get', () => !battery ? read()
+    : Promise.race([battery.ready.catch(() => {}), new Promise((r) => setTimeout(r, 3000))]).then(read))
   ipcMain.handle('settings:detect-meetings', (_e, on: unknown) => {
     if (typeof on !== 'boolean' || on === detectsMeetings(loadSettings(d.file))) return
     updateSettings(d.file, { detectMeetingsAutomatically: on ? undefined : false })
@@ -102,8 +110,9 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     updateSettings(d.file, { stopWhenCallEnds: on ? undefined : false })
   })
   const setTranscriptionTiming = (value: unknown) => {
-    if (value !== 'live' && value !== 'after-call' && value !== 'manual') return false
-    updateSettings(d.file, { transcriptionTiming: value, liveTranscript: value === 'live' ? undefined : false })
+    if (!TRANSCRIPTION_TIMINGS.includes(value as TranscriptionTiming)) return false
+    // liveTranscript stays for older Yogurts reading this file: when plugged in is live there too
+    updateSettings(d.file, { transcriptionTiming: value as TranscriptionTiming, liveTranscript: value === 'live' || value === 'live-on-power' ? undefined : false })
     return true
   }
   const setSummaryTiming = (value: unknown) => {
@@ -113,6 +122,13 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   }
   ipcMain.handle('settings:transcription-timing', (_e, value: unknown) => { setTranscriptionTiming(value) })
   ipcMain.handle('settings:summary-timing', (_e, value: unknown) => { setSummaryTiming(value) })
+  const setWaitForCharger = (on: unknown) => {
+    if (typeof on !== 'boolean') return false
+    updateSettings(d.file, { waitForCharger: on ? true : undefined })
+    d.waitForChargerChanged?.(on)
+    return true
+  }
+  ipcMain.handle('settings:wait-for-charger', (_e, on: unknown) => { setWaitForCharger(on) })
   ipcMain.handle('settings:live-transcript', (_e, on: unknown) => {
     if (typeof on === 'boolean') setTranscriptionTiming(on ? 'live' : 'after-call')
   })
@@ -186,6 +202,6 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     d.setLogin(yes)
   })
   // AI apps (MCP) read and change these the same way Settings does
-  return { setRecordingPill, read, setJargon, setSpoken, setSummaryLanguage, setTranscriptionTiming, setSummaryTiming }
+  return { setRecordingPill, read, setJargon, setSpoken, setSummaryLanguage, setTranscriptionTiming, setSummaryTiming, setWaitForCharger }
 }
 

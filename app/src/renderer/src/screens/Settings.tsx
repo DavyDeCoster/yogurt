@@ -162,9 +162,12 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
     </>
   }
   const detectionOff = prefs?.detectMeetingsAutomatically === false
-  const transcriptionTiming = prefs?.transcriptionTiming ?? 'live'
+  // a computer without a battery is always plugged in: there, When plugged in is During the call, and the battery choices are hidden
+  const battery = !!prefs?.hasBattery
+  const transcriptionTiming = !battery && prefs?.transcriptionTiming === 'live-on-power' ? 'live' : prefs?.transcriptionTiming ?? 'live'
   const summaryTiming = prefs?.summaryTiming ?? 'after-call'
-  const transcriptionDescription = transcriptionTiming === 'live' ? t('Yogurt transcribes while you record.') : transcriptionTiming === 'after-call' ? t('Yogurt transcribes after you stop recording.') : t('You can transcribe each call when you are ready.')
+  const chargerDescription = t('On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.')
+  const transcriptionDescription = transcriptionTiming === 'live' ? t('Yogurt transcribes while you record.') : transcriptionTiming === 'live-on-power' ? t('Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.') : transcriptionTiming === 'after-call' ? t('Yogurt transcribes after you stop recording.') : t('You can transcribe each call when you are ready.')
   const summaryDescription = summaryTiming === 'after-call' ? t('Yogurt writes a summary when the transcript is ready.') : t('You can generate each summary when you are ready.')
   const detectionOffText = t('Automatic meeting detection is off.')
   const heading = useRef<HTMLHeadingElement>(null)
@@ -270,12 +273,25 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
                   void general.save(async () => { await window.yogurt.settings.setTranscriptionTiming(value); setPrefs(p => p && { ...p, transcriptionTiming: value, liveTranscript: value === 'live' }) }, 'transcription-timing-retry')
                 }}>
                   <option value="live">{t('During the call')}</option>
+                  {battery && <option value="live-on-power">{t('During the call when plugged in')}</option>}
                   <option value="after-call">{t('After the call')}</option>
                   <option value="manual">{t('Manually')}</option>
                 </select>
                 <ChevronDown size={14} aria-hidden="true" />
               </span>
             </div>
+            {battery && transcriptionTiming !== 'manual' && <div className="settings-row" data-testid="settings-wait-for-charger-row">
+              <div className="settings-row-copy">
+                <label htmlFor="settings-wait-for-charger" className="settings-label" data-settings-keywords={t('Battery, live transcript')}>{t('Wait for the charger to transcribe')}</label>
+                <p id="wait-for-charger-description" className="settings-description">{chargerDescription}</p>
+              </div>
+              <SettingsToggle id="settings-wait-for-charger" data-testid="settings-wait-for-charger" role="switch" aria-checked={!!prefs?.waitForCharger} aria-describedby="wait-for-charger-description"
+                disabled={!prefs || general.busy('wait-for-charger-retry')} className="settings-toggle" onClick={() => {
+                  if (!prefs) return
+                  const on = !prefs.waitForCharger
+                  return general.save(async () => { await window.yogurt.settings.setWaitForCharger(on); setPrefs(p => p && { ...p, waitForCharger: on }) }, 'wait-for-charger-retry')
+                }}><span className="settings-toggle-knob" /></SettingsToggle>
+            </div>}
             <div className="settings-row">
               <div className="settings-row-copy">
                 <label htmlFor="settings-summary-timing" className="settings-label">{t('Summary')}</label>

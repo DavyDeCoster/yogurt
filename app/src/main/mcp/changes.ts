@@ -50,8 +50,10 @@ export const changeTools: Tool[] = [
     { words: { type: 'array', items: { type: 'string' } } }, ['words'], true),
   tool('set_spoken_language', 'Sets the language spoken in meetings: "en" (English only, the most accurate for English) or "multi" (any language, heard per meeting).',
     { language: { type: 'string', enum: ['en', 'multi'] } }, ['language']),
-  tool('set_transcription_timing', 'Sets when future recordings are transcribed.',
-    { timing: { type: 'string', enum: ['live', 'after-call', 'manual'] } }, ['timing']),
+  tool('set_transcription_timing', 'Sets when future recordings are transcribed. "live-on-power" is during the call while the computer is plugged in, and after the call when it is on battery.',
+    { timing: { type: 'string', enum: ['live', 'live-on-power', 'after-call', 'manual'] } }, ['timing']),
+  tool('set_wait_for_charger', 'On a computer with a battery: whether transcription Yogurt starts by itself waits until the computer is plugged in.',
+    { on: { type: 'boolean' } }, ['on']),
   tool('set_summary_timing', 'Sets when future recordings are summarized.',
     { timing: { type: 'string', enum: ['after-call', 'manual'] } }, ['timing']),
   tool('set_summary_language', `Sets the language Yogurt writes new summaries in: a language id (${LOCALES.map((l) => l.id).join(', ')}), or "" for each meeting's own language.`,
@@ -218,10 +220,15 @@ export function changeHandlers({ d, meetingOf, folderOf, summary, log }: Ctx): R
       return `Meetings are now heard as ${v === 'en' ? 'English only' : 'any language'}.`
     },
     async set_transcription_timing(a) {
-      const value = oneOf(a, 'timing', ['live', 'after-call', 'manual'] as const)
+      const value = oneOf(a, 'timing', ['live', 'live-on-power', 'after-call', 'manual'] as const)
       if (!value) throw new Refusal('timing is required.')
       d.app.setTranscriptionTiming(value)
       return `Transcription timing is now ${value} for future recordings.`
+    },
+    async set_wait_for_charger(a) {
+      if (typeof a.on !== 'boolean') throw new Refusal('on is required: true or false.')
+      d.app.setWaitForCharger(a.on)
+      return a.on ? 'On battery, transcription Yogurt starts by itself now waits for the charger.' : 'Transcription no longer waits for the charger.'
     },
     async set_summary_timing(a) {
       const value = oneOf(a, 'timing', ['after-call', 'manual'] as const)

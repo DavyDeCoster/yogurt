@@ -38,6 +38,12 @@ type Session = { complete?: () => boolean; pipeline: Pipeline | null; priorLines
   /** Apple's speech listens in this locale for the meeting (null: whisper only); off once whisper hears another language */
   speech?: string | null
   micQuickAfterFinal?: boolean
+  /** shows the person trouble with this meeting's transcript, once per kind */
+  warn?: (code: TranscribeWarn) => void
+  /** a saved recording being read, not a meeting being recorded */
+  saved?: boolean
+  /** live transcription stopped because the computer went on battery: Apple's words stop showing too */
+  battery?: boolean
   /** Live input only: saved-file transcription must never influence call detection. */
   live?: { quietSince: number; mic: MicInput; micFrom?: number; frames: Partial<Record<Track, number>> } }
 
@@ -408,7 +414,7 @@ export function hookTranscription(p: {
     const whole = !later || !Object.values(options?.fromMs ?? {}).some((ms) => (ms ?? 0) > 0)
     const cleanMic = transcribe && whole && p.meetingDir ? createCleanMic(p.meetingDir(id)) : undefined
     const s: Session = {
-      cleanMic, aborted: () => !!options?.signal?.aborted,
+      cleanMic, warn: warnOnce, saved: !!later, aborted: () => !!options?.signal?.aborted,
       complete: () => !!transcribe && !pendingBefore && !saveFailed && !warned.has('transcribe-failed') && !s.failed && !options?.signal?.aborted && !s.pipeline?.paused() && !Object.keys(s.pipeline?.gaps() ?? {}).length,
       replacement: !!options?.save, liveEngine: !later && !!transcribe, store: p.store, refresh: p.refresh, speech: later ? null : speechLocaleFor(id), priorLines: new Set(p.store.segments?.(id).map((s) => s.id) ?? []),
       pipeline: transcribe ? createPipeline({ meetingId: id, transcribe, save: (segs) => {
@@ -513,7 +519,7 @@ export function hookTranscription(p: {
     c.on('ended', () => { clearInterval(watch); live.frames = {} })
     // Apple's words: the live view (whisper's line replaces them), or the saved line too where Apple measured as good
     c.on('speech', (f) => {
-      if (s.live !== live || (f.track === 'me' && f.startMs < (live.micFrom ?? 0))) return
+      if (s.battery || s.live !== live || (f.track === 'me' && f.startMs < (live.micFrom ?? 0))) return
       heardSpeech = true
       if (s.live && f.text.trim()) s.live.quietSince = Date.now()
       if (!s.speech || !s.pipeline) return
@@ -594,6 +600,21 @@ function finishSession(id: string, s: Session, audioDone: () => Promise<void> = 
     if (queued) { try { queuedListener?.(id) } catch (e) { console.error('queueing the saved recording failed', e) } }
   })
   return s.done
+}
+
+/**
+ * The computer went on battery during a call recorded with During the call when plugged in: live transcription stops for
+ * the rest of it, and its saved recording gives the rest of the transcript after it ends (from where the lines stop).
+ * False when nothing was being transcribed live for it.
+ */
+export function stopLiveForBattery(id: string): boolean {
+  const s = sessions.get(id)
+  if (!s || s.saved || s.battery) return false
+  s.battery = true
+  console.warn('ASR the computer is on battery: live transcription stops, and the saved recording finishes the transcript after the meeting')
+  s.pipeline?.pause()
+  s.warn?.('battery-paused')
+  return true
 }
 
 /** The meeting's live transcript is still being worked on or finished: its saved recording must wait */

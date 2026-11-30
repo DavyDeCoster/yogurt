@@ -294,6 +294,7 @@ const api: YogurtApi = {
     setIncludeRecordingCredit: (on) => ipcRenderer.invoke('settings:recording-credit', on),
     setLiveTranscript: on => ipcRenderer.invoke('settings:live-transcript', on),
     setTranscriptionTiming: value => ipcRenderer.invoke('settings:transcription-timing', value),
+    setWaitForCharger: on => ipcRenderer.invoke('settings:wait-for-charger', on),
     setSummaryTiming: value => ipcRenderer.invoke('settings:summary-timing', value),
     setRecordingReminder: (on) => ipcRenderer.invoke('settings:recording-reminder', on),
     setKeepRecordings: (on) => ipcRenderer.invoke('settings:keep-recordings', on),

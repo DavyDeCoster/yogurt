@@ -27,7 +27,9 @@ import { basename, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { isFake, modelsFolder, userDataDir } from './paths'
 import { logToFile } from './log'
-import { detectsMeetings, includesRecordingCredit, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
+import { createPower, fakePowerMonitor } from './power'
+import { hookBatteryTranscription } from './batteryTranscription'
+import { detectsMeetings, transcriptionTimingSetting, waitsForCharger, includesRecordingCredit, loadSettings, localeOf, keepsRecording, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting } from './settings'
 import { CALL_GONE_MS, micPids, useCallApps, watchEveryMs, type MicApp } from './detect'
 import { systemLocale } from './locale'
 import { language as uiLanguage, onLanguage, setLanguage, t } from '../shared/i18n'
@@ -58,14 +60,14 @@ import { createSignals } from './detectSignals'
 import { createMicWatch, spawnMicWatch } from './micWatch'
 import { Watcher } from './watch'
 import { createPrompts } from './prompts'
-import { activeMeeting, bindMeetingApp, changeAttendee, getMeeting, initMeetings, onMeetingBound, onMeetingChange, onMeetingStart, onMeetingStop, onMeetingStopSaved, createFolderNote, publishMeetingChange, refreshEventSnapshots, linkEvent, unlinkEvent, prepareMeeting, startPreparedMeeting, resumeMeeting, pauseMeetingClock, renameMeeting, retryStopSave, setAttendees, startMeeting, stopMeeting, stopSavePending, withStopState } from './meeting'
+import { activeMeeting, deferActiveTranscription, bindMeetingApp, changeAttendee, getMeeting, initMeetings, onMeetingBound, onMeetingChange, onMeetingStart, onMeetingStop, onMeetingStopSaved, createFolderNote, publishMeetingChange, refreshEventSnapshots, linkEvent, unlinkEvent, prepareMeeting, startPreparedMeeting, resumeMeeting, pauseMeetingClock, renameMeeting, retryStopSave, setAttendees, startMeeting, stopMeeting, stopSavePending, withStopState } from './meeting'
 import { deleteMeeting } from './deleteMeeting'
 import { emptyTrash, moveToTrash, purgeTrash } from './trash'
 import { isId, text, rewriteNote } from './ipcArgs'
 import { hookMics } from './mics'
 import { activeCapture, audioHelperPath, hookCapture, joinParts, onCaptureStart, onRecordingEvent, prepareAppend, recordingFinished, recordingPaused, recordingSettled, rejoinInterrupted, setMicMuted, setRecordingPaused, settleRecording, tell, type WarnCode } from './capture'
 import { createWidget } from './widget'
-import { liveSilentMs, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, transcriptOpen, transcriptPartials } from './asr'
+import { liveSilentMs, stopLiveForBattery, hookTranscription, transcribing, transcribeRecorded, onWhisperGpuOff, meetingLanguage, settleTranscription, speechLocaleFor, spokenChanged, transcriptionBacklogMs, stopTranscriptionServer, releaseIdleSpeech, transcriptFinished, transcriptOpen, transcriptPartials } from './asr'
 import { hookCallNames, type Watch } from './callNames'
 import { helperWatch, killAllWatches } from './callNames/watch'
 import { macFullName } from './user'
@@ -661,7 +663,13 @@ app.whenReady().then(() => {
   }) : null
   if (calendarLinks) setCalendarLinkSource(calendarLinks, { alongside: !caps.calendarLink })
   const usedGranola = isFake() ? process.env.YOGURT_FAKE_GRANOLA === '1' : granolaUsed()
+  // plugged in or on battery (During the call when plugged in, Wait for the charger); fake mode: as a test sets it
+  const fakePower = isFake() ? fakePowerMonitor() : undefined
+  const power = createPower({ monitor: fakePower ?? powerMonitor, ...(fakePower ? { detect: async () => fakePower.hasBattery } : {}) })
+  app.on('will-quit', () => power.dispose())
   const preferences = hookPreferences({
+    battery: { has: () => power.hasBattery(), ready: power.ready },
+    waitForChargerChanged: () => savedTranscriptions.powerChanged(),
     detectionChanged: on => detectionChanged(on),
     usedGranola,
     recordingPillChanged: on => recordingPillChanged(on),
@@ -704,7 +712,7 @@ app.whenReady().then(() => {
   storeRef = store
   store.markInterrupted()
   const settingsFile = join(userDataDir(), 'settings.json')
-  initMeetings(store, () => loadSettings(settingsFile))
+  initMeetings(store, () => loadSettings(settingsFile), () => power.onBattery())
   // the person's own names, never given to the other side: the one in Settings and the Mac's
   setCalendarSelection(() => loadSettings(settingsFile))
   setCalendarOwnEmail(email => {
@@ -883,11 +891,14 @@ app.whenReady().then(() => {
       if(replaced&&!store.meeting(id)?.summaryManual&&rereads?.reread(id)&&store.notes(id).enhanced?.trim()&&!store.notes(id).edited)void notes.writeAgain(id)
     },
     summarize: id => {void notes.writeAgain(id); conversations.refresh()},
+    waitForPower: () => power.onBattery() && waitsForCharger(loadSettings(settingsFile)),
   })
+  hookBatteryTranscription({ power, timing: () => transcriptionTimingSetting(loadSettings(settingsFile)), active: activeMeeting,
+    stopLive: stopLiveForBattery, defer: deferActiveTranscription, queue: savedTranscriptions })
   const uploads = hookAudioUploads({
     root: join(userDataDir(), 'meetings'), store, window: () => win, exiting: () => allowQuit,
     recording: () => !!activeMeeting() || !!resumingId || finishing,
-    prepared: id => {void savedTranscriptions.start(id)}, changed: () => win?.webContents.send('meetings:changed'),
+    prepared: id => {void savedTranscriptions.start(id,false,true)}, changed: () => win?.webContents.send('meetings:changed'),
   })
   // meetings the small whisper read while the bigger one downloaded (a language Parakeet doesn't cover on a new install)
   rereads = createRereads({
@@ -910,8 +921,11 @@ app.whenReady().then(() => {
   ipcMain.handle('transcript:run', (e,id:unknown,again:unknown) => {
     if(e.sender!==win?.webContents||!isId(id)||typeof again!=='boolean')return false
     const meeting=store.meeting(id)
-    if(!meeting||stopSavePending(id)||transcriptionBusy(meeting.transcriptionState))return false
-    return savedTranscriptions.start(id,again)
+    if(!meeting||stopSavePending(id))return false
+    // waiting for the charger: the person transcribes now, on battery
+    if(meeting.transcriptionState==='waiting-power')return savedTranscriptions.now(id)
+    if(transcriptionBusy(meeting.transcriptionState))return false
+    return savedTranscriptions.start(id,again,true)
   })
   ipcMain.handle('transcript:stop', async (e,id:unknown) => {
     if(e.sender!==win?.webContents||!isId(id))return
@@ -1070,6 +1084,7 @@ app.whenReady().then(() => {
     setSummaryLanguage: (v) => preferences.setSummaryLanguage(v),
     setTranscriptionTiming: v => preferences.setTranscriptionTiming(v),
     setSummaryTiming: v => preferences.setSummaryTiming(v),
+    setWaitForCharger: on => preferences.setWaitForCharger(on),
   }
   const importer = meetingImporter({ store, me, app: meetingActions }, () => undefined, () => {})
   hookGranola({
@@ -1134,6 +1149,8 @@ app.whenReady().then(() => {
   if (isFake()) Object.assign(((globalThis as Record<string, unknown>).__fake__ ??= {}) as object, {
     untranscribe: () => { const id = store.meetings({ limit: 1 })[0].id; store.deleteSegments(store.segments(id).map((x) => x.id)); store.updateMeeting(id, { transcriptionPending: true }); return id },
     transcribeWaiting: () => transcribeWaiting(),
+    // the computer is unplugged ('battery') or plugged in ('ac'), as Electron would say it
+    power: (source: 'ac' | 'battery') => fakePower?.set(source),
   })
   onMeetingStopSaved(() => void transcribeWaiting())
   app.on('will-quit', killAllWatches)

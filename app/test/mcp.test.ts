@@ -25,7 +25,7 @@ describe('the MCP server', () => {
     expect(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual(['create_folder', 'rename_folder', 'delete_folder', 'add_to_folder', 'remove_from_folder',
       'accept_folder_suggestion', 'dismiss_folder_suggestion', 'rename_meeting', 'set_attendees', 'link_calendar_event', 'unlink_calendar_event', 'trash_meeting', 'restore_meeting',
       'set_my_notes', 'set_summary', 'rewrite_summary', 'start_recording', 'pause_recording', 'resume_recording', 'stop_recording', 'set_custom_words', 'set_spoken_language',
-      'set_transcription_timing', 'set_summary_timing', 'set_summary_language', 'create_meeting', 'import_meetings'])
+      'set_transcription_timing', 'set_wait_for_charger', 'set_summary_timing', 'set_summary_language', 'create_meeting', 'import_meetings'])
     expect(tools.filter((t) => t.annotations.destructiveHint).map((t) => t.name)).toEqual(['delete_folder', 'set_attendees', 'trash_meeting', 'set_my_notes', 'set_summary', 'rewrite_summary', 'stop_recording', 'set_custom_words'])
     // never anything that deletes for good
     expect(tools.map((t) => t.name).filter((n) => /empty|purge|delete_meeting|delete_audio|forever/.test(n))).toEqual([])

@@ -926,5 +926,13 @@
   "You can generate each summary when you are ready.": "Możesz wygenerować każde podsumowanie w dogodnym momencie.",
   "You can transcribe this call when you are ready.": "Możesz transkrybować tę rozmowę w dogodnym momencie.",
   "You can generate a summary when you are ready.": "Możesz wygenerować podsumowanie w dogodnym momencie.",
-  "Battery, live transcript": "bateria, transkrypcja na żywo"
+  "Battery, live transcript": "bateria, transkrypcja na żywo",
+  "During the call when plugged in": "W trakcie rozmowy przy podłączonej ładowarce",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt tworzy transkrypcję podczas nagrywania, gdy komputer jest podłączony do zasilania, a po zatrzymaniu nagrywania, gdy działa na baterii.",
+  "Wait for the charger to transcribe": "Czekaj na ładowarkę z transkrypcją",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Na baterii transkrypcja, którą Yogurt uruchamia sam, czeka, aż podłączysz komputer do zasilania. Transkrypcja uruchomiona przez Ciebie startuje od razu.",
+  "Waiting for the charger": "Oczekiwanie na ładowarkę",
+  "Transcribe now": "Transkrybuj teraz",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Transkrypcja na żywo została zatrzymana, bo komputer działa na baterii. Yogurt dokończy transkrypcję po rozmowie.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Komputer działa na baterii, więc Yogurt przepisze tę rozmowę po zatrzymaniu nagrywania."
 }

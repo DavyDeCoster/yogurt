@@ -905,5 +905,13 @@
   "You can generate each summary when you are ready.": "Puteți genera fiecare rezumat când sunteți gata.",
   "You can transcribe this call when you are ready.": "Puteți transcrie acest apel când sunteți gata.",
   "You can generate a summary when you are ready.": "Puteți genera un rezumat când sunteți gata.",
-  "Battery, live transcript": "baterie, transcriere live"
+  "Battery, live transcript": "baterie, transcriere live",
+  "During the call when plugged in": "În timpul apelului, când e conectat la priză",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt transcrie în timp ce înregistrezi când computerul e conectat la priză, și după ce oprești înregistrarea când funcționează pe baterie.",
+  "Wait for the charger to transcribe": "Așteaptă încărcătorul pentru transcriere",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Pe baterie, transcrierea pe care Yogurt o pornește singur așteaptă până conectezi computerul la priză. Cea pe care o pornești tu rulează imediat.",
+  "Waiting for the charger": "Se așteaptă încărcătorul",
+  "Transcribe now": "Transcrie acum",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Transcrierea live s-a oprit pentru că computerul funcționează pe baterie. Yogurt va termina transcrierea după apel.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Computerul funcționează pe baterie, așa că Yogurt va transcrie acest apel după ce oprești înregistrarea."
 }

@@ -6,7 +6,7 @@ import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { Capture, encodeFrame, hookCapture, setMicMuted, setRecordingPaused, recordingFinished, type CaptureProc } from '../src/main/capture'
-import { liveSilentMs, hookTranscription, transcribeRecorded, settleTranscription, transcriptPartials, speechLocaleFor, spokenChanged, stopTranscriptionServer, transcribing, releaseIdleSpeech } from '../src/main/asr'
+import { stopLiveForBattery, liveSilentMs, hookTranscription, transcribeRecorded, settleTranscription, transcriptPartials, speechLocaleFor, spokenChanged, stopTranscriptionServer, transcribing, releaseIdleSpeech } from '../src/main/asr'
 import type { Spoken } from '../src/shared/spoken'
 import type { TranscriptPartial } from '../src/shared/types'
 import { openStore, type Meeting, type Store } from '../src/main/store'
@@ -818,5 +818,40 @@ describe('live silence for call detection', () => {
     r.procs[0].say('me', 0)
     expect(liveSilentMs(m.id, Date.now() + 60_000)).toBe(0)
     await r.stop(m)
+  })
+})
+
+describe('unplugged during a call (During the call when plugged in)', () => {
+  it('live transcription stops, says why once, keeps the lines so far, and the saved recording gives the rest after the call', async () => {
+    const queued: string[] = []
+    const r = rig('transcription-first', { holdMs: 0, queued: (id) => queued.push(id) })
+    const m = meeting()
+    r.begin(m)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      r.procs[0].say('them', 0)
+      await vi.waitFor(() => expect(r.sent).toEqual(['them:them said it at 0']))
+      expect(stopLiveForBattery(m.id)).toBe(true)
+      expect(stopLiveForBattery(m.id)).toBe(false)
+      expect(r.warns).toEqual(['battery-paused'])
+      r.procs[0].say('them', 4000)
+      await tick(); await tick()
+      expect(r.sent).toEqual(['them:them said it at 0'])
+      await r.stop(m)
+      expect(store.segments(m.id).map((x) => x.startMs)).toEqual([0])
+      expect(store.meeting(m.id)).toMatchObject({ transcriptionState: 'queued', transcriptionPending: true })
+      expect(queued).toEqual([m.id])
+    } finally { warn.mockRestore() }
+  })
+  it('nothing to stop: no meeting open, or one already finished', async () => {
+    expect(stopLiveForBattery('no-such-meeting')).toBe(false)
+    const r = rig('transcription-first', { holdMs: 0 })
+    const m = meeting()
+    r.begin(m)
+    r.procs[0].say('them', 0)
+    await vi.waitFor(() => expect(r.sent).toHaveLength(1))
+    await r.stop(m)
+    expect(stopLiveForBattery(m.id)).toBe(false)
+    expect(r.warns).toEqual([])
   })
 })

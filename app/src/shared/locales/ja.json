@@ -838,5 +838,13 @@
   "You can generate each summary when you are ready.": "各要約は好きなときに作成できます。",
   "You can transcribe this call when you are ready.": "この通話は好きなときに文字起こしできます。",
   "You can generate a summary when you are ready.": "要約は好きなときに作成できます。",
-  "Battery, live transcript": "バッテリー、リアルタイム文字起こし"
+  "Battery, live transcript": "バッテリー、リアルタイム文字起こし",
+  "During the call when plugged in": "電源接続時は通話中",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "パソコンが電源に接続されているときは録音中に、バッテリー駆動のときは録音を停止した後に Yogurt が文字起こしします。",
+  "Wait for the charger to transcribe": "充電器の接続を待って文字起こし",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "バッテリー駆動中は、Yogurt が自動で始める文字起こしはパソコンが電源に接続されるまで待機します。自分で始めた文字起こしはすぐに実行されます。",
+  "Waiting for the charger": "充電器の接続を待っています",
+  "Transcribe now": "今すぐ文字起こし",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "パソコンがバッテリー駆動になったため、リアルタイムの文字起こしを停止しました。通話後に Yogurt が文字起こしを仕上げます。",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "パソコンがバッテリー駆動のため、録音を停止した後に Yogurt がこの通話を文字起こしします。"
 }

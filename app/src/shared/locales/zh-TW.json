@@ -838,5 +838,13 @@
   "You can generate each summary when you are ready.": "你可以在準備好後產生每份摘要。",
   "You can transcribe this call when you are ready.": "你可以在準備好後轉錄這次通話。",
   "You can generate a summary when you are ready.": "你可以在準備好後產生摘要。",
-  "Battery, live transcript": "電池、即時轉錄"
+  "Battery, live transcript": "電池、即時轉錄",
+  "During the call when plugged in": "接上電源時在通話中",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "電腦接上電源時，Yogurt 會在錄音時轉錄；使用電池時，會在你停止錄音後轉錄。",
+  "Wait for the charger to transcribe": "等待接上電源再轉錄",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "使用電池時，Yogurt 自動開始的轉錄會等到電腦接上電源。你自己開始的轉錄會立即執行。",
+  "Waiting for the charger": "正在等待接上電源",
+  "Transcribe now": "立即轉錄",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "由於電腦正在使用電池，即時轉錄已停止。Yogurt 會在通話結束後完成轉錄。",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "你的電腦正在使用電池，因此 Yogurt 會在你停止錄音後轉錄這通電話。"
 }

@@ -871,5 +871,13 @@
   "You can generate each summary when you are ready.": "Hazır olduğunuzda her özeti oluşturabilirsiniz.",
   "You can transcribe this call when you are ready.": "Hazır olduğunuzda bu aramayı yazıya dökebilirsiniz.",
   "You can generate a summary when you are ready.": "Hazır olduğunuzda bir özet oluşturabilirsiniz.",
-  "Battery, live transcript": "pil, canlı döküm"
+  "Battery, live transcript": "pil, canlı döküm",
+  "During the call when plugged in": "Şarja takılıyken görüşme sırasında",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt, bilgisayarınız şarja takılıyken kayıt sırasında, pille çalışırken ise kaydı durdurduktan sonra metne döker.",
+  "Wait for the charger to transcribe": "Metne dökmek için şarj cihazını bekle",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Pille çalışırken Yogurt’ün kendiliğinden başlattığı metne dökme, bilgisayar şarja takılana kadar bekler. Sizin başlattığınız işlem hemen çalışır.",
+  "Waiting for the charger": "Şarj cihazı bekleniyor",
+  "Transcribe now": "Şimdi metne dök",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Bilgisayarınız pille çalıştığı için canlı metne dökme durdu. Yogurt metni görüşmeden sonra tamamlayacak.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Bilgisayarınız pille çalışıyor, bu yüzden Yogurt bu görüşmeyi kaydı durdurduktan sonra metne dökecek."
 }

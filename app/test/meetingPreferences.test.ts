@@ -56,3 +56,48 @@ it('migrates the boolean, validates timing values and keeps the old settings API
   handlers.get('settings:live-transcript')!({}, false)
   expect(prefs.read().transcriptionTiming).toBe('after-call')
 })
+
+it('offers During the call when plugged in and Wait for the charger, says whether there is a battery, and refuses junk', async () => {
+  dir = mkdtempSync(join(tmpdir(), 'yogurt-prefs-'))
+  const file = join(dir, 'settings.json')
+  let has = false, release!: () => void
+  const ready = new Promise<void>(r => { release = r })
+  const changed = vi.fn()
+  const deps = { file, permissions: {} as Parameters<typeof hookPreferences>[0]['permissions'], ask: false,
+    setLogin: vi.fn(), setTrayVisible: vi.fn(), setShowNextMeeting: vi.fn(), setDockVisible: vi.fn(),
+    loginOn: () => false, macName: () => '', relaunch: () => false, battery: { has: () => has, ready }, waitForChargerChanged: changed }
+  const prefs = hookPreferences(deps)
+  expect(prefs.read()).toMatchObject({ hasBattery: false, waitForCharger: false })
+  // Settings waits for the battery check rather than show the rows a moment late
+  const got = handlers.get('settings:get')!({}) as Promise<{ hasBattery: boolean }>
+  has = true; release()
+  expect((await got).hasBattery).toBe(true)
+  expect(prefs.setTranscriptionTiming('live-on-power')).toBe(true)
+  expect(loadSettings(file)).toMatchObject({ transcriptionTiming: 'live-on-power' })
+  // older Yogurts reading the file see it as live
+  expect(loadSettings(file).liveTranscript).toBeUndefined()
+  expect(prefs.read()).toMatchObject({ transcriptionTiming: 'live-on-power', liveTranscript: false })
+  for (const value of [null, 'yes', 1, {}]) expect(prefs.setWaitForCharger(value)).toBe(false)
+  expect(changed).not.toHaveBeenCalled()
+  handlers.get('settings:wait-for-charger')!({}, true)
+  expect(prefs.read().waitForCharger).toBe(true)
+  expect(changed).toHaveBeenCalledWith(true)
+  expect(hookPreferences(deps).read().waitForCharger).toBe(true)
+  handlers.get('settings:wait-for-charger')!({}, false)
+  expect(loadSettings(file)).not.toHaveProperty('waitForCharger')
+  expect(prefs.setTranscriptionTiming('live-on-battery')).toBe(false)
+  expect(prefs.read().transcriptionTiming).toBe('live-on-power')
+})
+
+it('Settings never waits long for a battery check that hangs', async () => {
+  vi.useFakeTimers()
+  try {
+    dir = mkdtempSync(join(tmpdir(), 'yogurt-prefs-'))
+    hookPreferences({ file: join(dir, 'settings.json'), permissions: {} as Parameters<typeof hookPreferences>[0]['permissions'], ask: false,
+      setLogin: vi.fn(), setTrayVisible: vi.fn(), setShowNextMeeting: vi.fn(), setDockVisible: vi.fn(),
+      loginOn: () => false, macName: () => '', relaunch: () => false, battery: { has: () => false, ready: new Promise(() => {}) } })
+    const got = handlers.get('settings:get')!({}) as Promise<{ hasBattery: boolean }>
+    await vi.advanceTimersByTimeAsync(3000)
+    expect((await got).hasBattery).toBe(false)
+  } finally { vi.useRealTimers() }
+})

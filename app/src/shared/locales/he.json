@@ -898,5 +898,13 @@
   "You can generate each summary when you are ready.": "אפשר ליצור כל סיכום בזמן שנוח לך.",
   "You can transcribe this call when you are ready.": "אפשר לתמלל את השיחה הזו בזמן שנוח לך.",
   "You can generate a summary when you are ready.": "אפשר ליצור סיכום בזמן שנוח לך.",
-  "Battery, live transcript": "סוללה, תמלול חי"
+  "Battery, live transcript": "סוללה, תמלול חי",
+  "During the call when plugged in": "במהלך השיחה כשהמחשב מחובר לחשמל",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt מתמלל בזמן ההקלטה כשהמחשב מחובר לחשמל, ואחרי שמפסיקים להקליט כשהוא פועל על סוללה.",
+  "Wait for the charger to transcribe": "להמתין למטען לפני תמלול",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "כשהמחשב פועל על סוללה, תמלול ש-Yogurt מתחיל בעצמו ממתין עד שהמחשב יחובר לחשמל. תמלול שאתם מתחילים בעצמכם מתחיל מיד.",
+  "Waiting for the charger": "ממתין למטען",
+  "Transcribe now": "לתמלל עכשיו",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "התמלול החי נעצר כי המחשב פועל על סוללה. Yogurt ישלים את התמלול אחרי השיחה.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "המחשב פועל על סוללה, ולכן Yogurt יתמלל את השיחה הזו אחרי שתפסיקו להקליט."
 }

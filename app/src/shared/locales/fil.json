@@ -886,5 +886,13 @@
   "You can generate each summary when you are ready.": "Maaari mong buuin ang bawat buod kapag handa ka na.",
   "You can transcribe this call when you are ready.": "Maaari mong i-transcribe ang tawag na ito kapag handa ka na.",
   "You can generate a summary when you are ready.": "Maaari kang bumuo ng buod kapag handa ka na.",
-  "Battery, live transcript": "baterya, live na transcript"
+  "Battery, live transcript": "baterya, live na transcript",
+  "During the call when plugged in": "Habang nasa tawag kapag nakasaksak",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Nagta-transcribe ang Yogurt habang nagre-record ka kapag nakasaksak ang computer mo, at pagkatapos mong ihinto ang pag-record kapag naka-baterya ito.",
+  "Wait for the charger to transcribe": "Hintayin ang charger bago mag-transcribe",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Kapag naka-baterya, naghihintay ang transcription na kusang sinisimulan ng Yogurt hanggang maisaksak ang computer mo. Agad na tumatakbo ang transcription na ikaw mismo ang nagsimula.",
+  "Waiting for the charger": "Hinihintay ang charger",
+  "Transcribe now": "I-transcribe ngayon",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Huminto ang live na transcription dahil naka-baterya ang computer mo. Tatapusin ng Yogurt ang transcript pagkatapos ng tawag.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Naka-baterya ang computer mo, kaya ita-transcribe ng Yogurt ang tawag na ito pagkatapos mong ihinto ang pag-record."
 }

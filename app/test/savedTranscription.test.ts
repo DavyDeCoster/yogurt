@@ -109,3 +109,27 @@ it('clears a waiting label left on a meeting whose transcript is already done (#
  expect(store.meeting(id)?.transcriptionState).toBeUndefined();expect(changed).toHaveBeenCalledWith(id)
  expect(store.meeting(upload)?.transcriptionState).toBe('preparing')
 })
+it('a queued meeting whose live transcript is still finishing is left for later, not spun on (the event loop stays free)',async()=>{
+ let live=true
+ const liveCalls=vi.fn(()=>live)
+ jobs.shutdown();jobs=createSavedTranscriptions({store,ready:()=>model,recording:()=>recording,live:liveCalls,tracks:async()=>({them:(async function*(){yield new Float32Array(1600)})()}),transcribe,summarize,changed})
+ const id=note().id;store.updateMeeting(id,{transcriptionPending:true,transcriptionState:'queued'})
+ await jobs.pump()
+ // a macrotask gets its turn: with a microtask spin this timer would never fire
+ await new Promise(r=>setTimeout(r,20))
+ expect(liveCalls.mock.calls.length).toBeLessThan(5)
+ expect(transcribe).not.toHaveBeenCalled()
+ // the live transcript finished: its queued listener pumps, and the recording is read
+ live=false;await jobs.pump()
+ await vi.waitFor(()=>expect(store.meeting(id)?.transcriptionState).toBe('done'))
+})
+it('a meeting queued while the queue is busy is still picked up after it',async()=>{
+ const first=note().id,second=note().id
+ let release!:()=>void
+ transcribe.mockImplementationOnce(()=>new Promise(r=>{release=()=>r(true)}))
+ await jobs.start(first)
+ await vi.waitFor(()=>expect(jobs.owns(first)).toBe(true))
+ store.updateMeeting(second,{transcriptionPending:true,transcriptionState:'queued'});void jobs.pump()
+ release()
+ await vi.waitFor(()=>expect(store.meeting(second)?.transcriptionState).toBe('done'))
+})

@@ -886,5 +886,13 @@
   "You can generate each summary when you are ready.": "Du kan generere hvert resumé, når du er klar.",
   "You can transcribe this call when you are ready.": "Du kan transskribere dette opkald, når du er klar.",
   "You can generate a summary when you are ready.": "Du kan generere et resumé, når du er klar.",
-  "Battery, live transcript": "batteri, live-transskription"
+  "Battery, live transcript": "batteri, live-transskription",
+  "During the call when plugged in": "Under opkaldet, når opladeren er tilsluttet",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt transskriberer, mens du optager, når computeren er tilsluttet strøm, og efter du stopper optagelsen, når den kører på batteri.",
+  "Wait for the charger to transcribe": "Vent på opladeren før transskribering",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "På batteri venter transskribering, som Yogurt selv starter, til computeren er tilsluttet strøm. Transskribering, du selv starter, kører med det samme.",
+  "Waiting for the charger": "Venter på opladeren",
+  "Transcribe now": "Transskriber nu",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Live-transskriberingen stoppede, fordi computeren kører på batteri. Yogurt gør transskriptionen færdig efter opkaldet.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Computeren kører på batteri, så Yogurt transskriberer dette opkald, når du stopper optagelsen."
 }

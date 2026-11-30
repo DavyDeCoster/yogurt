@@ -13,14 +13,23 @@ export function createSavedTranscriptions(d: {
   transcribe: (id: string, tracks: Partial<Record<Track,AsyncIterable<Float32Array>>>, options: RecordedOptions) => Promise<boolean>
   draft?: (id:string) => void
   changed: (id: string,replaced?:boolean) => void; summarize: (id: string) => void
+  /** on battery with Wait for the charger on: what Yogurt starts by itself waits (what the person starts runs) */
+  waitForPower?: () => boolean
 }) {
   let running: { id:string; abort:AbortController; stopped:boolean } | undefined
   let draining=false, quitting=false
+  /** asked to look again while it was busy: the next pass is owed */
+  let passOwed=false
+  /** started by the person (a click, an imported file, an AI app): never held for the charger */
+  const asked=new Set<string>()
+  const holds=(id:string)=>!asked.has(id)&&!!d.waitForPower?.()
   const set=(id:string,state:TranscriptionState)=>{if(d.store.meeting(id)){d.store.updateMeeting(id,{transcriptionState:state});d.changed(id)}}
   const stopped=(id:string)=>{if(d.store.meeting(id)?.transcriptionAgain){d.store.cancelTranscriptionReplacement(id);d.draft?.(id);d.changed(id)}else set(id,'stopped')}
   const pump=async()=>{
-    if(draining||quitting)return
-    draining=true
+    if(quitting)return
+    if(draining){passOwed=true;return}
+    draining=true;passOwed=false
+    let ran=false
     try {
       // a waiting label on a meeting whose transcript got done some other way would stay up for good (#127)
       for(const id of d.store.clearFinishedTranscriptionStates())d.changed(id)
@@ -32,7 +41,8 @@ export function createSavedTranscriptions(d: {
         if(d.live?.(id))continue
         if(d.recording()){set(id,'waiting-recording');continue}
         if(!d.ready()){set(id,'waiting-model');continue}
-        const job={id,abort:new AbortController(),stopped:false};running=job;set(id,'transcribing')
+        if(holds(id)){if(current.transcriptionState!=='waiting-power')set(id,'waiting-power');continue}
+        const job={id,abort:new AbortController(),stopped:false};running=job;ran=true;set(id,'transcribing')
         try {
           const tracks=await d.tracks(id)
           if(!Object.keys(tracks).length)throw new Error('No saved audio')
@@ -43,7 +53,7 @@ export function createSavedTranscriptions(d: {
           const language=phoneLanguage(current)
           const complete=await d.transcribe(id,tracks,{signal:job.abort.signal,fromMs,...(language?{language}:{}),...(meeting.transcriptionAgain?{save:segs=>{d.store.addTranscriptionDraft(id,segs);d.draft?.(id)}}:{})})
           if(!d.store.meeting(id)||d.store.meeting(id)?.trashedAt!=null)continue
-          if(job.abort.signal.aborted){if(job.stopped)stopped(id);else set(id,d.recording()?'waiting-recording':'queued');continue}
+          if(job.abort.signal.aborted){if(job.stopped)stopped(id);else set(id,d.recording()?'waiting-recording':holds(id)?'waiting-power':'queued');continue}
           if(!complete)throw new Error('Saved transcription incomplete')
           if(meeting.transcriptionAgain&&!d.store.transcriptionDraft(id).some(line=>!line.hidden&&line.text.trim())){d.store.cancelTranscriptionReplacement(id);d.changed(id);continue}
           if(meeting.transcriptionAgain)d.store.commitTranscriptionDraft(id)
@@ -56,22 +66,44 @@ export function createSavedTranscriptions(d: {
           if(phoneDraft)phoneDraftReplaced(d.store,id)
           if(!meeting.summaryManual && (phoneDraft||(!meeting.transcriptionAgain && meeting.transcriptionDeferred)||!d.store.notes(id).enhanced?.trim()))d.summarize(id)
         } catch(error) {
-          if(d.store.meeting(id)){if(job.stopped)stopped(id);else set(id,job.abort.signal.aborted?'queued':'error')}
+          if(d.store.meeting(id)){if(job.stopped)stopped(id);else set(id,!job.abort.signal.aborted?'error':holds(id)?'waiting-power':'queued')}
           if(!job.abort.signal.aborted)console.error('Saved transcription failed',id,error)
-        } finally { if(running===job)running=undefined }
+        } finally { if(running===job)running=undefined;if(!job.abort.signal.aborted||job.stopped)asked.delete(id) }
       }
-    } finally {draining=false;if(!quitting&&!d.recording()&&d.ready()&&d.store.untranscribedMeetings().some(m=>m.transcriptionState==='queued'))queueMicrotask(()=>void pump())}
+    } finally {
+      draining=false
+      // Another pass only when one was asked for meanwhile (plugged in, a new start: what it was for may wait in any
+      // state), or after real work left something queued. Never just because a meeting is queued: one skipped because
+      // its live transcript is still finishing would be looked at again in a microtask forever, starving the event loop
+      // that live transcript needs to finish.
+      const owed=passOwed;passOwed=false
+      if(!quitting&&(owed||ran&&!d.recording()&&d.ready()&&d.store.untranscribedMeetings().some(m=>m.transcriptionState==='queued')))queueMicrotask(()=>void pump())
+    }
   }
   return {
-    async start(id:string,again=false) {
+    /** byPerson: the person asked for it (not a re-read or a phone sync), so the charger is not waited for */
+    async start(id:string,again=false,byPerson=false) {
       const meeting=d.store.meeting(id)
       if(!meeting||meeting.trashedAt!=null||meeting.state==='recording'||running?.id===id)return false
+      if(byPerson)asked.add(id)
       if(again)d.store.beginTranscriptionReplacement(id)
       d.store.updateMeeting(id,{transcriptionPending:true,transcriptionState:'queued'});d.changed(id);void pump();return true
+    },
+    /** Transcribe now, on battery: a meeting waiting for the charger goes ahead as it is (a re-read stays a re-read) */
+    now(id:string) {
+      const meeting=d.store.meeting(id)
+      if(!meeting||meeting.trashedAt!=null||meeting.transcriptionState!=='waiting-power')return false
+      asked.add(id);d.store.updateMeeting(id,{transcriptionState:'queued'});d.changed(id);void pump();return true
+    },
+    /** unplugged: work Yogurt started by itself stops where it is and waits; plugged in: it goes on from there */
+    powerChanged() {
+      if(running&&holds(running.id))running.abort.abort()
+      else void pump()
     },
     stop(id:string) {
       const meeting=d.store.meeting(id)
       if(!meeting||!meeting.transcriptionPending||meeting.state==='recording')return
+      asked.delete(id)
       if(running?.id===id){running.stopped=true;running.abort.abort();return}
       stopped(id)
     },

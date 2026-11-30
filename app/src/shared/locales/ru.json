@@ -918,5 +918,13 @@
   "You can generate each summary when you are ready.": "Вы можете создать каждую сводку, когда будете готовы.",
   "You can transcribe this call when you are ready.": "Вы можете расшифровать этот звонок, когда будете готовы.",
   "You can generate a summary when you are ready.": "Вы можете создать сводку, когда будете готовы.",
-  "Battery, live transcript": "батарея, расшифровка в реальном времени"
+  "Battery, live transcript": "батарея, расшифровка в реальном времени",
+  "During the call when plugged in": "Во время звонка при подключении к сети",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt расшифровывает во время записи, когда компьютер подключён к сети, и после остановки записи, когда он работает от батареи.",
+  "Wait for the charger to transcribe": "Ждать зарядку для расшифровки",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "При работе от батареи расшифровка, которую Yogurt запускает сам, ждёт, пока компьютер не подключат к сети. То, что вы запускаете сами, выполняется сразу.",
+  "Waiting for the charger": "Ожидание зарядки",
+  "Transcribe now": "Расшифровать сейчас",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Расшифровка в реальном времени остановлена, так как компьютер работает от батареи. Yogurt закончит расшифровку после звонка.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Компьютер работает от батареи, поэтому Yogurt расшифрует этот звонок после остановки записи."
 }

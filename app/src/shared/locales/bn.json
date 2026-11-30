@@ -871,5 +871,13 @@
   "You can generate each summary when you are ready.": "আপনি প্রস্তুত হলে প্রতিটি সারাংশ তৈরি করতে পারেন।",
   "You can transcribe this call when you are ready.": "আপনি প্রস্তুত হলে এই কলের প্রতিলিপি তৈরি করতে পারেন।",
   "You can generate a summary when you are ready.": "আপনি প্রস্তুত হলে একটি সারাংশ তৈরি করতে পারেন।",
-  "Battery, live transcript": "ব্যাটারি, সরাসরি প্রতিলিপি"
+  "Battery, live transcript": "ব্যাটারি, সরাসরি প্রতিলিপি",
+  "During the call when plugged in": "চার্জারে যুক্ত থাকলে কলের সময়",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "কম্পিউটার চার্জারে যুক্ত থাকলে রেকর্ড করার সময়ই Yogurt ট্রান্সক্রাইব করে, আর ব্যাটারিতে চললে রেকর্ডিং থামানোর পরে।",
+  "Wait for the charger to transcribe": "ট্রান্সক্রাইব করতে চার্জারের অপেক্ষা করুন",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "ব্যাটারিতে চলার সময় Yogurt নিজে থেকে যে ট্রান্সক্রিপশন শুরু করে, তা কম্পিউটার চার্জারে যুক্ত না হওয়া পর্যন্ত অপেক্ষা করে। আপনি নিজে যা শুরু করেন তা সঙ্গে সঙ্গে চলে।",
+  "Waiting for the charger": "চার্জারের অপেক্ষায়",
+  "Transcribe now": "এখনই ট্রান্সক্রাইব করুন",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "কম্পিউটার ব্যাটারিতে চলছে বলে লাইভ ট্রান্সক্রিপশন বন্ধ হয়েছে। কলের পরে Yogurt ট্রান্সক্রিপ্ট শেষ করবে।",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "আপনার কম্পিউটার ব্যাটারিতে চলছে, তাই রেকর্ডিং থামানোর পরে Yogurt এই কলটি ট্রান্সক্রাইব করবে।"
 }

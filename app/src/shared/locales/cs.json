@@ -921,5 +921,13 @@
   "You can generate each summary when you are ready.": "Každé shrnutí můžete vytvořit, až budete připraveni.",
   "You can transcribe this call when you are ready.": "Tento hovor můžete přepsat, až budete připraveni.",
   "You can generate a summary when you are ready.": "Shrnutí můžete vytvořit, až budete připraveni.",
-  "Battery, live transcript": "baterie, živý přepis"
+  "Battery, live transcript": "baterie, živý přepis",
+  "During the call when plugged in": "Během hovoru, když je připojena nabíječka",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt přepisuje během nahrávání, když je počítač připojen k nabíječce, a po zastavení nahrávání, když běží na baterii.",
+  "Wait for the charger to transcribe": "Před přepisem počkat na nabíječku",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Na baterii čeká přepis, který Yogurt spouští sám, dokud počítač nepřipojíte k nabíječce. Přepis, který spustíte sami, proběhne hned.",
+  "Waiting for the charger": "Čeká se na nabíječku",
+  "Transcribe now": "Přepsat teď",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Živý přepis se zastavil, protože počítač běží na baterii. Yogurt přepis dokončí po hovoru.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Počítač běží na baterii, takže Yogurt tento hovor přepíše po zastavení nahrávání."
 }

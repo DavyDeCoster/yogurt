@@ -889,5 +889,13 @@
   "You can generate each summary when you are ready.": "Μπορείτε να δημιουργήσετε κάθε σύνοψη όταν είστε έτοιμοι.",
   "You can transcribe this call when you are ready.": "Μπορείτε να απομαγνητοφωνήσετε αυτή την κλήση όταν είστε έτοιμοι.",
   "You can generate a summary when you are ready.": "Μπορείτε να δημιουργήσετε μια σύνοψη όταν είστε έτοιμοι.",
-  "Battery, live transcript": "μπαταρία, ζωντανή απομαγνητοφώνηση"
+  "Battery, live transcript": "μπαταρία, ζωντανή απομαγνητοφώνηση",
+  "During the call when plugged in": "Κατά την κλήση, όταν είναι στην πρίζα",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Το Yogurt κάνει απομαγνητοφώνηση ενώ ηχογραφείτε όταν ο υπολογιστής είναι στην πρίζα, και αφού σταματήσετε την ηχογράφηση όταν λειτουργεί με μπαταρία.",
+  "Wait for the charger to transcribe": "Αναμονή για φορτιστή πριν την απομαγνητοφώνηση",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Με μπαταρία, η απομαγνητοφώνηση που ξεκινά μόνο του το Yogurt περιμένει μέχρι να συνδέσετε τον υπολογιστή στην πρίζα. Ό,τι ξεκινάτε εσείς εκτελείται αμέσως.",
+  "Waiting for the charger": "Αναμονή για φορτιστή",
+  "Transcribe now": "Απομαγνητοφώνηση τώρα",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Η ζωντανή απομαγνητοφώνηση σταμάτησε επειδή ο υπολογιστής λειτουργεί με μπαταρία. Το Yogurt θα ολοκληρώσει την απομαγνητοφώνηση μετά την κλήση.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Ο υπολογιστής σας λειτουργεί με μπαταρία, οπότε το Yogurt θα απομαγνητοφωνήσει αυτή την κλήση αφού σταματήσετε την ηχογράφηση."
 }

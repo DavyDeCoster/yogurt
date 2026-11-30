@@ -343,5 +343,13 @@
   "You can generate each summary when you are ready.": "You can generate each summary when you are ready.",
   "You can transcribe this call when you are ready.": "You can transcribe this call when you are ready.",
   "You can generate a summary when you are ready.": "You can generate a summary when you are ready.",
-  "Battery, live transcript": "Battery, live transcript"
+  "Battery, live transcript": "Battery, live transcript",
+  "During the call when plugged in": "During the call when plugged in",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.",
+  "Wait for the charger to transcribe": "Wait for the charger to transcribe",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.",
+  "Waiting for the charger": "Waiting for the charger",
+  "Transcribe now": "Transcribe now",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Your computer is on battery, so Yogurt will transcribe this call after you stop recording."
 }

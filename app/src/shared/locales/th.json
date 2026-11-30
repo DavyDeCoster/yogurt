@@ -838,5 +838,13 @@
   "You can generate each summary when you are ready.": "คุณสามารถสร้างสรุปแต่ละรายการได้เมื่อพร้อม",
   "You can transcribe this call when you are ready.": "คุณสามารถถอดเสียงสายนี้ได้เมื่อพร้อม",
   "You can generate a summary when you are ready.": "คุณสามารถสร้างสรุปได้เมื่อพร้อม",
-  "Battery, live transcript": "แบตเตอรี่, การถอดเสียงสด"
+  "Battery, live transcript": "แบตเตอรี่, การถอดเสียงสด",
+  "During the call when plugged in": "ระหว่างการโทรเมื่อเสียบสายชาร์จ",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt จะถอดความขณะบันทึกเมื่อคอมพิวเตอร์เสียบสายชาร์จอยู่ และหลังจากหยุดบันทึกเมื่อใช้แบตเตอรี่",
+  "Wait for the charger to transcribe": "รอสายชาร์จก่อนถอดความ",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "เมื่อใช้แบตเตอรี่ การถอดความที่ Yogurt เริ่มเองจะรอจนกว่าจะเสียบสายชาร์จคอมพิวเตอร์ ส่วนที่คุณเริ่มเองจะทำงานทันที",
+  "Waiting for the charger": "กำลังรอสายชาร์จ",
+  "Transcribe now": "ถอดความเลย",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "การถอดความสดหยุดลงเพราะคอมพิวเตอร์ใช้แบตเตอรี่อยู่ Yogurt จะถอดความให้เสร็จหลังการโทร",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "คอมพิวเตอร์ของคุณใช้แบตเตอรี่อยู่ Yogurt จึงจะถอดความการโทรนี้หลังจากคุณหยุดบันทึก"
 }

@@ -838,5 +838,13 @@
   "You can generate each summary when you are ready.": "Anda boleh menjana setiap ringkasan apabila bersedia.",
   "You can transcribe this call when you are ready.": "Anda boleh mentranskripsikan panggilan ini apabila bersedia.",
   "You can generate a summary when you are ready.": "Anda boleh menjana ringkasan apabila bersedia.",
-  "Battery, live transcript": "bateri, transkrip langsung"
+  "Battery, live transcript": "bateri, transkrip langsung",
+  "During the call when plugged in": "Semasa panggilan apabila dipalamkan",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "Yogurt membuat transkripsi semasa anda merakam apabila komputer dipalamkan, dan selepas anda menghentikan rakaman apabila ia menggunakan bateri.",
+  "Wait for the charger to transcribe": "Tunggu pengecas untuk membuat transkripsi",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "Apabila menggunakan bateri, transkripsi yang Yogurt mulakan sendiri menunggu sehingga komputer dipalamkan. Transkripsi yang anda mulakan sendiri berjalan serta-merta.",
+  "Waiting for the charger": "Menunggu pengecas",
+  "Transcribe now": "Transkripsi sekarang",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Transkripsi langsung berhenti kerana komputer anda menggunakan bateri. Yogurt akan menyiapkan transkrip selepas panggilan.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Komputer anda menggunakan bateri, jadi Yogurt akan membuat transkripsi panggilan ini selepas anda menghentikan rakaman."
 }

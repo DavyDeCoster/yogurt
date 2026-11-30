@@ -950,5 +950,13 @@
   "You can generate each summary when you are ready.": "يمكنك إنشاء كل ملخص عندما تكون مستعدًا.",
   "You can transcribe this call when you are ready.": "يمكنك تفريغ هذه المكالمة عندما تكون مستعدًا.",
   "You can generate a summary when you are ready.": "يمكنك إنشاء ملخص عندما تكون مستعدًا.",
-  "Battery, live transcript": "البطارية، التفريغ المباشر"
+  "Battery, live transcript": "البطارية، التفريغ المباشر",
+  "During the call when plugged in": "أثناء المكالمة عند توصيل الشاحن",
+  "Yogurt transcribes while you record when your computer is plugged in, and after you stop recording when it is on battery.": "يفرّغ Yogurt النص أثناء التسجيل عندما يكون الكمبيوتر موصولاً بالشاحن، وبعد إيقاف التسجيل عندما يعمل على البطارية.",
+  "Wait for the charger to transcribe": "انتظار الشاحن قبل التفريغ النصي",
+  "On battery, transcription Yogurt starts by itself waits until your computer is plugged in. Transcribing you start yourself runs right away.": "عند العمل على البطارية، ينتظر التفريغ الذي يبدأه Yogurt تلقائياً حتى يتم توصيل الكمبيوتر بالشاحن. أما التفريغ الذي تبدأه بنفسك فيبدأ فوراً.",
+  "Waiting for the charger": "في انتظار الشاحن",
+  "Transcribe now": "فرّغ الآن",
+  "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "توقف التفريغ المباشر لأن الكمبيوتر يعمل على البطارية. سيُكمل Yogurt النص بعد المكالمة.",
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "الكمبيوتر يعمل على البطارية، لذا سيفرّغ Yogurt هذه المكالمة بعد أن توقف التسجيل."
 }
