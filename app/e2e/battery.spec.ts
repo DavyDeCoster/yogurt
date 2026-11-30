@@ -93,21 +93,25 @@ for (const platform of platforms) {
     try {
       const id = await record(page)
       await page.getByTestId('note-transcript-toggle').click()
-      await expect(page.getByTestId('transcript-line').first()).toBeVisible({ timeout: 20_000 })
+      // unplugged as soon as the first line is in: the fake call still says more after that (at 10.5 s and 13.3 s)
+      await expect.poll(async () => (await lines(page, id)).length, { timeout: 20_000 }).toBeGreaterThan(0)
       expect((await meeting(page, id))?.transcriptionDeferred).toBeFalsy()
       await unplug(app)
+      const unpluggedAt = await page.evaluate(async () => (await window.yogurt.widget.state())?.elapsedMs ?? 0)
       await expect.poll(() => widgetNote(page)).toBe(STOPPED)
       await expect(page.getByTestId('transcription-battery')).toHaveText(STOPPED)
       expect(await meeting(page, id)).toMatchObject({ transcriptionDeferred: true, powerDeferred: true })
       await page.screenshot({ path: test.info().outputPath(`battery-unplugged-${platform}.png`), animations: 'disabled' })
-      const before = (await lines(page, id)).length
-      // nothing more comes live, even once plugged in again
+      // nothing more comes live, even once plugged in again: the whole fake call plays out with no line said after the
+      // unplug (a reading already sent when it came may still land, so a second of grace)
       await plugIn(app)
-      await expect.poll(() => page.evaluate(async () => (await window.yogurt.widget.state())?.elapsedMs ?? 0), { timeout: 15_000 }).toBeGreaterThan(8000)
-      expect((await lines(page, id)).length).toBe(before)
+      await expect.poll(() => page.evaluate(async () => (await window.yogurt.widget.state())?.elapsedMs ?? 0), { timeout: 30_000 }).toBeGreaterThan(16_000)
+      const afterUnplug = (said: { startMs: number }[]) => said.filter(l => l.startMs > unpluggedAt + 1000)
+      expect(afterUnplug(await lines(page, id))).toEqual([])
       expect(await widgetNote(page)).toBe(STOPPED)
       await page.getByTestId('note-stop').click()
-      await expect.poll(async () => (await lines(page, id)).length, { timeout: 30_000 }).toBeGreaterThan(before)
+      // the recording gives what was said after the unplug, once the call is over
+      if (unpluggedAt + 1000 < 13_300) await expect.poll(async () => afterUnplug(await lines(page, id)).length, { timeout: 30_000 }).toBeGreaterThan(0)
       await expect(page.getByTestId('note-enhanced')).toHaveAttribute('data-status', 'done', { timeout: 30_000 })
       await expect(page.getByTestId('note-enhanced-editor')).not.toBeEmpty()
       await expect.poll(async () => (await meeting(page, id))?.transcriptionState).toBe('done')
