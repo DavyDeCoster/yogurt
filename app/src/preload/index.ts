@@ -236,6 +236,7 @@ const api: YogurtApi = {
     onClients: (fn) => { const f = (_e: unknown, c: string[]) => fn(c); ipcRenderer.on('mcp:clients', f); return () => { ipcRenderer.off('mcp:clients', f) } },
   },
   companion: {
+    openNetworkSettings: () => ipcRenderer.invoke('companion:open-network-settings'),
     status: () => ipcRenderer.invoke('companion:status'),
     startPairing: () => ipcRenderer.invoke('companion:start-pairing'),
     cancelPairing: () => ipcRenderer.invoke('companion:cancel-pairing'),

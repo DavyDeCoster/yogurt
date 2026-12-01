@@ -17,7 +17,7 @@ export const askSources = (sources: { n: number; meetingId: string; title: strin
   sources.map((s) => ({ n: s.n, meetingId: s.meetingId, title: s.title, atMs: s.atMs, text: s.excerpt ?? '' }))
 /** titleSource: 'default' for the phone's "Meeting at 3:04 PM", 'model' when Apple's model wrote it, 'typed' when the person did */
 /** language: the code of the language it was spoken in ('de'), as whisper takes it; left out when the phone didn't say */
-export type UploadMeeting = { id: string; title: string; titleSource: 'default' | 'model' | 'typed'; startedAt: number; endedAt: number; attendees: { name: string; email: string | null }[]; language?: string }
+export type UploadMeeting = { id: string; title: string; titleSource: 'default' | 'model' | 'typed'; startedAt: number; endedAt: number; trashedAt?: number; attendees: { name: string; email: string | null }[]; language?: string }
 export type PhoneDraft = { myNotes: string; transcript: { startMs: number; endMs: number; text: string }[]; summary?: string }
 
 export type HandlerDeps = {
@@ -82,6 +82,7 @@ function meetingOf(v: unknown): UploadMeeting {
   const language = languageOf(v.language)
   return {
     id: id(v.id), title: str(v.title, 200).trim() || 'Recording', startedAt, endedAt, ...(language ? { language } : {}),
+    ...(v.trashedAt == null ? {} : { trashedAt: ms(v.trashedAt) }),
     // anything else (left out, or from a newer phone) counts as the default title
     titleSource: v.titleSource === 'model' || v.titleSource === 'typed' ? v.titleSource : 'default',
     attendees: attendees.map((a) => {
@@ -109,7 +110,7 @@ type Upload = { meeting: UploadMeeting; draft: PhoneDraft; file?: FileHandle; ba
 const AUDIO_TYPES: Record<string, string> = { 'audio/wav': '.wav', 'audio/mp4': '.m4a' }
 
 /** One phone's requests. `uploadDir` holds audio being received; it's emptied when the handlers are made. */
-export function createHandlers(d: HandlerDeps & { hello: () => Hello; uploadDir: string }) {
+export function createHandlers(d: HandlerDeps & { hello: (phoneModel?: unknown) => Hello; uploadDir: string }) {
   const uploads = new Map<string, Upload>()
   /** imports running now: a re-sent upload waits for its import to say whether the meeting really is in */
   const importing = new Map<string, Promise<void>>()
@@ -232,7 +233,7 @@ export function createHandlers(d: HandlerDeps & { hello: () => Hello; uploadDir:
       switch (msg.type) {
         case 'hello': {
           if (body.schema !== 1) throw new RequestError('schema')
-          return await ok({ ...d.hello(), epoch: changesSince(d.store, Number.MAX_SAFE_INTEGER, 1).epoch })
+          return await ok({ ...d.hello(body.phoneModel), epoch: changesSince(d.store, Number.MAX_SAFE_INTEGER, 1).epoch })
         }
         case 'pull': {
           const since = int(body.since ?? 0), limit = int(body.limit ?? 200, 1, 10_000)

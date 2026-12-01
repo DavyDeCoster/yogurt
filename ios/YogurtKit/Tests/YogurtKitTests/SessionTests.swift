@@ -103,6 +103,7 @@ private final class DesktopSide: @unchecked Sendable {
             let hello = try await side.next()
             #expect(hello["type"] as? String == "hello")
             #expect((hello["body"] as? [String: Any])?["schema"] as? Int == 1)
+            #expect((hello["body"] as? [String: Any])?["phoneModel"] as? String == "iPhone18,1")
             try await side.send(["id": hello["id"]!, "type": "ok", "body": ["desktopId": "d1", "desktopName": "Test Mac", "desktopVersion": "1", "epoch": "e1"]])
             try await side.send(["type": "changed", "body": ["cursor": 3]])
             for i in 0..<2 {
@@ -115,7 +116,7 @@ private final class DesktopSide: @unchecked Sendable {
             try await side.send(["id": bad["id"]!, "type": "error", "body": ["code": "gone"]])
             return side.rekeysSeen
         }
-        let s = try await NoiseSession.open(p, phone: phone, desktopKey: desktop.publicKey, appVersion: "1.0", rekeyBytes: 100_000)
+        let s = try await NoiseSession.open(p, phone: phone, desktopKey: desktop.publicKey, appVersion: "1.0", rekeyBytes: 100_000, phoneModel: "iPhone18,1")
         #expect(s.hello == DesktopHello(desktopId: "d1", desktopName: "Test Mac", desktopVersion: "1", epoch: "e1"))
         var changed = false
         s.onChanged = { changed = true }

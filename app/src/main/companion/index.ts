@@ -13,6 +13,7 @@ import { createHandlers, type HandlerDeps } from './handlers'
 import { LIMITS, startServer, type Limits, type Listening, type Session } from './server'
 import { bonjourAdvertiser, type Advertiser } from './advertise'
 import type { CompanionStatus } from '../../shared/companion'
+import { iphoneModel } from './phoneModel'
 
 export type { CompanionStatus }
 
@@ -88,11 +89,16 @@ export async function createCompanion(d: CompanionDeps) {
   let pairingClosed: CompanionStatus['pairingClosed'] = null
   let retryAt = 0
   let listenFailed = false
-  /** the network refused the advert: the phone can't find this computer (cleared once one connects, or pairing starts again) */
+  /** the network refused the advert (cleared on recovery, a phone connection, or a new pairing attempt) */
   let advertFailed = false
   advertiser.onFailure = () => {
     if (advertFailed) return
     advertFailed = true
+    emit()
+  }
+  advertiser.onRecovery = () => {
+    if (!advertFailed) return
+    advertFailed = false
     emit()
   }
   let expiry: NodeJS.Timeout | undefined
@@ -110,7 +116,7 @@ export async function createCompanion(d: CompanionDeps) {
       paired: dev && { name: dev.name, lastSeen: dev.lastSeen },
       pairing: open && { code: open.code, expiresAt: open.expiresAt, attemptsLeft: open.attemptsLeft },
       pairingClosed,
-      error: listenFailed ? 'listen' : advertFailed ? 'network' : null,
+      error: listenFailed ? 'listen' : advertFailed && !session ? 'network' : null,
       connected: !!session,
       syncing: busy > 0,
     }
@@ -171,6 +177,7 @@ export async function createCompanion(d: CompanionDeps) {
       d.store.db.exec('COMMIT')
     } catch (err) { d.store.db.exec('ROLLBACK'); throw err }
     session?.close()
+    advertFailed = false
     closePairing(null)
     d.log('COMPANION', 'paired', id)
     emit()
@@ -180,7 +187,17 @@ export async function createCompanion(d: CompanionDeps) {
 
   const handlers = createHandlers({
     ...d, now,
-    hello: () => ({ desktopId: saved.id, desktopName: d.deviceName(), desktopVersion: d.appVersion ?? '' }),
+    hello: (model) => {
+      const dev = device()
+      if (model !== undefined && dev) {
+        const name = iphoneModel(model)
+        if (dev.name !== name) {
+          d.store.db.prepare('UPDATE companion_devices SET name = ? WHERE id = ?').run(name, dev.id)
+          emit()
+        }
+      }
+      return { desktopId: saved.id, desktopName: d.deviceName(), desktopVersion: d.appVersion ?? '' }
+    },
     uploadDir: join(d.userDataDir, 'companion-uploads'),
   })
 
@@ -285,7 +302,6 @@ export async function createCompanion(d: CompanionDeps) {
     /** a new six-digit code for two minutes; the server starts if it wasn't running */
     async startPairing(): Promise<{ code: string; expiresAt: number }> {
       listenFailed = false
-      advertFailed = false
       freshCode()
       pairingClosed = null
       retryAt = 0

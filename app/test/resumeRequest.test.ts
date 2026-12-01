@@ -263,6 +263,12 @@ it.each(['waiting', 'writing', 'failed', 'empty', 'stopped', 'done'] as const)('
   expect(button.props.disabled).toBe(false)
   expect(button.props['aria-label']).toBe(busy ? 'Stop summarizing' : 'Resume recording')
   expect(button.props['aria-busy']).toBeUndefined()
+  expect(button.props.className).toBe('ghost-btn note-resume-action')
+  expect(button.props.title).toBe(busy ? 'Stop summarizing' : 'Resume recording in this note')
+  const buttonHtml = renderToStaticMarkup(button)
+  expect(buttonHtml.includes('data-icon="Loader"')).toBe(busy)
+  expect(buttonHtml.includes('class="summary-stop-square"')).toBe(busy)
+  expect(buttonHtml.includes('data-icon="Mic"')).toBe(!busy)
   const summary = find(tree, 'note-summary-tab')!
   expect(summary.props['aria-label']).toBeUndefined()
   expect(summary.props.children).toContain('Summary')

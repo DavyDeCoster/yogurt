@@ -351,5 +351,8 @@
   "Waiting for the charger": "Waiting for the charger",
   "Transcribe now": "Transcribe now",
   "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.": "Live transcription stopped because your computer is on battery. Yogurt will finish the transcript after the call.",
-  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Your computer is on battery, so Yogurt will transcribe this call after you stop recording."
+  "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.": "Your computer is on battery, so Yogurt will transcribe this call after you stop recording.",
+  "Yogurt needs Local Network access": "Yogurt needs Local Network access",
+  "Allow Yogurt in Local Network settings. If it isn’t listed, restart Yogurt.": "Allow Yogurt in Local Network settings. If it isn’t listed, restart Yogurt.",
+  "Open Privacy & Security settings": "Open Privacy & Security settings"
 }

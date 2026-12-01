@@ -126,6 +126,69 @@ describe('English only', () => {
   })
 })
 
+describe('a short sound on the other side that Parakeet is unsure of (a notification, a screenshot)', () => {
+  /** "Yeah." as Parakeet reads a chime: an unsure first piece, then pieces that follow from it */
+  const blip = (text = 'Yeah.') => ({ duration: 0.7, text, tokens: [{ text: '▁Ye', start: 0.16, end: 0.24, logprob: -1.41 }, { text: 'ah', start: 0.24, end: 0.24, logprob: -0.0001 }, { text: '.', start: 0.24, end: 0.24, logprob: -0.69 }] })
+  const short = (track: 'me' | 'them', startMs: number): Chunk => ({ track, startMs, samples: new Float32Array(16000 * 0.7), clearMs: 400 })
+
+  it('whisper, which listens for speech first, finds none: no line', async () => {
+    const w = await stub(() => whisperSays(''))
+    const pk = await stub(() => blip())
+    const heard: string[] = []
+    const tr = createTranscriber({ url: w.url, language: () => 'en', onLanguage: (_t, l) => heard.push(l), parakeet: { url: pk.url } })
+    expect(await tr(short('them', 116_900))).toEqual([])
+    expect(w.seen).toHaveLength(1)
+    expect(w.seen[0].fields.language).toBe('en')
+    expect(heard).toEqual([])
+  })
+  it('someone really said it: whisper hears speech and the line stays', async () => {
+    const w = await stub(() => ({ ...whisperSays(''), segments: [{ start: 0.1, end: 0.5, text: ' Yeah.', avg_logprob: -0.3, no_speech_prob: 0.02 }] }))
+    const pk = await stub(() => blip())
+    const tr = createTranscriber({ url: w.url, language: () => 'en', parakeet: { url: pk.url } })
+    expect(await tr(short('them', 5000))).toMatchObject([{ track: 'them', text: 'Yeah.', startMs: 5100, endMs: 5500 }])
+  })
+  it('a short reply Parakeet is sure of never goes to whisper', async () => {
+    const w = await stub(() => whisperSays(''))
+    const pk = await stub(() => parakeetSays('Okay.', -0.05))
+    const tr = createTranscriber({ url: w.url, language: () => 'en', parakeet: { url: pk.url } })
+    expect((await tr(short('them', 5000))).map((l) => l.text)).toEqual(['Okay.'])
+    expect(w.seen).toHaveLength(0)
+  })
+  it('the mic is left alone: in a room Parakeet is unsure of real short lines too', async () => {
+    const w = await stub(() => whisperSays(''))
+    const pk = await stub(() => blip())
+    const tr = createTranscriber({ url: w.url, language: () => 'en', parakeet: { url: pk.url } })
+    expect((await tr(short('me', 5000))).map((l) => l.text)).toEqual(['Yeah.'])
+    expect(w.seen).toHaveLength(0)
+  })
+  it('whisper cannot be asked: Parakeet\'s line stays, as before', async () => {
+    const w = await stub(() => ({ __status: 500 }))
+    const pk = await stub(() => blip())
+    const restore = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      const tr = createTranscriber({ url: w.url, language: () => 'en', parakeet: { url: pk.url } })
+      expect((await tr(short('them', 5000))).map((l) => l.text)).toEqual(['Yeah.'])
+    } finally { restore.mockRestore() }
+  })
+  it('says nothing about the track\'s language: Parakeet keeps the track whatever whisper makes of the sounds', async () => {
+    const w = await stub(() => whisperSays('はい', 'japanese', 0.99))
+    const pk = await stub((n) => (n < 5 ? blip() : parakeetSays('Sorry I am late, can you all hear me now?')))
+    const engines: string[] = []
+    const tr = createTranscriber({ url: w.url, language: () => 'en', parakeet: { url: pk.url, onEngine: (t, e) => engines.push(`${t} ${e}`) } })
+    for (let i = 0; i < 5; i++) await tr(short('them', i * 3000))
+    expect((await tr(chunk('them', 20_000))).map((l) => l.text)).toEqual(['Sorry I am late, can you all hear me now?'])
+    expect(engines).toEqual(['them parakeet'])
+  })
+  it('Multi-language, a track locked on Parakeet: the same, in the language it is locked on', async () => {
+    const w = await stub((_n, f) => (f.language === 'auto' ? whisperSays('Good morning everyone, shall we start with the numbers?') : whisperSays('')))
+    const pk = await stub((n) => (n === 0 ? parakeetSays('Good morning everyone, shall we start with the numbers?') : blip()))
+    const tr = createTranscriber({ url: w.url, parakeet: { url: pk.url } })
+    await tr(chunk('them', 0, PARAKEET_LOCK_MS / 1000))
+    expect(await tr(short('them', 30_000))).toEqual([])
+    expect(w.seen.at(-1)!.fields.language).toBe('english')
+  })
+})
+
 describe('Multi-language', () => {
   it('whisper hears the language of the first 10 s of speech; a covered one moves the track to Parakeet', async () => {
     const lid = await stub(() => whisperSays('hallo zusammen wir fangen an', 'german', 0.97))

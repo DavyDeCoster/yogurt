@@ -71,8 +71,26 @@ const exitsWithin = (r, ms) => Promise.race([r.exited, sleep(ms).then(() => 'sti
   server.kill()
 }
 
-// 2. Yogurt quitting ends the session
-{
+// only the Mac helper reconnects after Yogurt restarts so far; the Windows and Linux relay still exits
+const reconnects = process.platform === 'darwin'
+
+// 2. Yogurt restarting keeps the session; the person quitting it ends the session
+if (reconnects) {
+  const dir = profile(), server = await startServer(dir)
+  const r = run(dir, { YOGURT_MCP_NO_LAUNCH: '1' })
+  r.send(init)
+  await until(() => r.lines.length === 1)
+  r.send({ jsonrpc: '2.0', id: 2, method: 'bye' })
+  await sleep(300)
+  r.send({ jsonrpc: '2.0', id: 3, method: 'ping' })
+  check(await until(() => r.lines.length === 2), 'after Yogurt restarts, the next message gets its answer')
+  await sleep(300)
+  check(r.lines.length === 2 && r.lines[1]?.id === 3, 'the initialize said again is answered to the helper, not the AI app')
+  check(readFileSync(join(dir, 'server.log'), 'utf8').split('connected').length === 3, 'over a new connection')
+  writeFileSync(join(dir, 'quit-by-user'), '')
+  server.kill()
+  check(await exitsWithin(r, 3000) === 0, 'the person quitting Yogurt ends the helper (exit 0)')
+} else {
   const dir = profile(), server = await startServer(dir)
   const r = run(dir, { YOGURT_MCP_NO_LAUNCH: '1' })
   r.send(init)

@@ -5,6 +5,11 @@ import { expect, it } from 'vitest'
 // Windows checks the file out with CRLF line endings
 const config = readFileSync(join(__dirname, '../electron-builder.yml'), 'utf8').replaceAll('\r\n', '\n')
 
+it('declares the companion Bonjour service alongside its Local Network explanation', () => {
+  expect(config).toContain('NSLocalNetworkUsageDescription:')
+  expect(config).toMatch(/NSBonjourServices:\n      - _yogurt\._tcp\n/)
+})
+
 it('uninstalling on Windows never deletes the profile: it holds every meeting', () => {
   expect(config).toMatch(/^nsis:\n(?:  .*\n)*  deleteAppDataOnUninstall: false$/m)
   expect(config).not.toMatch(/deleteAppDataOnUninstall: true/)
@@ -42,6 +47,6 @@ it("every system carries the speed check's clip: Windows and Linux time their sp
   expect(config.split(/^electronFuses:$/m)[0]).toContain('{ from: resources/speed, to: speed }')
 })
 
-it('the Linux build starts through the launcher that picks X11 on Wayland (#8)', () => {
-  expect(config).toMatch(/^afterPack: scripts\/linux-launcher\.cjs$/m)
+it('platform packaging runs before signing through the shared afterPack hook', () => {
+  expect(config).toMatch(/^afterPack: scripts\/after-pack\.cjs$/m)
 })

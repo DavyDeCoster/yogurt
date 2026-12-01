@@ -170,6 +170,7 @@ export class Capture extends EventEmitter {
   setMicMuted(muted: boolean, request: number) { return !this.stopping && this.send((muted ? 'mute ' : 'unmute ') + request) }
   pause() { return !this.stopping && this.send('pause') }
   resume() { return !this.stopping && this.send('resume') }
+  startSpeech(locale: string) { return !this.stopping && /^[A-Za-z0-9-]+$/.test(locale) && this.send(`speech ${locale}`) }
   /** records from this mic from now on (null: Auto), without stopping */
   setMic(uid: string | null) { return !this.stopping && this.send(uid ? `mic ${uid}` : 'mic auto') }
 
@@ -370,6 +371,8 @@ export function hookCapture(p: {
   stopMeeting: (id: string) => void
   /** the locale Apple's live speech listens in for this meeting, null for whisper only */
   speech?: (meetingId: string) => string | null
+  /** Delay only Apple's speech model; the helper records audio immediately. */
+  beforeSpeech?: () => Promise<void> | undefined
   /** the mic the person chose (null: Auto), read at each start so a restart keeps a switch made meanwhile */
   mic?: () => string | null
   /** for tests */
@@ -416,6 +419,8 @@ export function hookCapture(p: {
     const s: NonNullable<typeof session> = session = { id: m.id, dir, parts: m.resume?.part ?? 0, paused: false, micState: 'on', requestMic, startedAt: Date.now() - (m.resume?.startMs ?? 0), join: p.join ?? joinParts, settled, settle }
     finished.set(m.id, settled)
     const speech = m.transcriptionDeferred ? null : p.speech?.(m.id) ?? null
+    const speechReady = speech ? p.beforeSpeech?.() : undefined
+    const speechOpt = speech && !speechReady ? { speech } : {}
     const micOpt = () => { const mic = p.mic?.() ?? null; return mic ? { mic } : {} }
     const policy = createCrashPolicy({
       // the new helper writes the next part, with meeting time carried on from where the last audio ended
@@ -424,7 +429,7 @@ export function hookCapture(p: {
         const restart = () => {
           const startMs = Math.max(prev.endMs, Date.now() - s.startedAt)
           const restoreOff = s.micState !== 'on'
-          attach(begin(dir, { ...(restoreOff ? { micMuted: true } : {}), part: s.parts + 1, startMs, ...(speech ? { speech } : {}), ...micOpt() }), restoreOff); s.parts++
+          attach(begin(dir, { ...(restoreOff ? { micMuted: true } : {}), part: s.parts + 1, startMs, ...speechOpt, ...micOpt() }), restoreOff); s.parts++
         }
         if (s.paused) s.restart = restart
         else restart()
@@ -465,9 +470,12 @@ export function hookCapture(p: {
         policy.ended(e)
       })
       for (const fn of [...captureListeners]) { try { fn(c, m.id) } catch (err) { console.error('capture listener failed', err) } }
+      if (speech && speechReady) void speechReady.then(() => {
+        if (active === c && session === s && !c.startSpeech(speech)) c.emit('speech-off')
+      }).catch(e => { console.error('starting live speech after model unload failed', e); c.emit('speech-off') })
       if (restoreOff) requestMic(true, 'restore')
     }
-    const base = m.resume ? { part: m.resume.part, startMs: m.resume.startMs, ...(speech ? { speech } : {}) } : speech ? { speech } : undefined
+    const base = m.resume ? { part: m.resume.part, startMs: m.resume.startMs, ...speechOpt } : speechOpt.speech ? speechOpt : undefined
     const mic = micOpt()
     attach(begin(dir, base || mic.mic ? { ...base, ...mic } : undefined))
   })

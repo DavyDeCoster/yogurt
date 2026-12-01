@@ -162,6 +162,24 @@ describe('fake capture', () => {
     await c.stop()
   })
 
+  it('records before Apple speech is enabled by command', async () => {
+    dir = mkdtempSync(join(tmpdir(), 'yogurt-cap-speech-'))
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] })
+    const c = new Capture(fakeCaptureProc(dir))
+    const pcm = vi.fn(), speech = vi.fn()
+    c.on('pcm', pcm); c.on('speech', speech)
+    try {
+      await vi.advanceTimersByTimeAsync(2000)
+      expect(pcm).toHaveBeenCalled(); expect(speech).not.toHaveBeenCalled()
+      expect(c.startSpeech('en-US\nstop')).toBe(false)
+      expect(c.startSpeech('en-US')).toBe(true)
+      await vi.advanceTimersByTimeAsync(3000)
+      expect(speech).toHaveBeenCalled()
+      await c.stop()
+      expect(c.startSpeech('en-US')).toBe(false)
+    } finally { await c.stop(); vi.useRealTimers() }
+  })
+
   it('saves silence at the confirmed boundaries, with continuous call PCM and speech through Stop', async () => {
     dir = mkdtempSync(join(tmpdir(), 'yogurt-cap-muted-'))
     const clock = vi.spyOn(Date, 'now').mockReturnValue(0)

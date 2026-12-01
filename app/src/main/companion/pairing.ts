@@ -9,6 +9,7 @@ import { cpaceFinish, cpaceStart, pairKeys } from './cpace'
 import { openBox, sealBox } from './box'
 import { parseJson } from './frames'
 import { sodium } from './sodium'
+import { iphoneModel } from './phoneModel'
 
 /** How long a code works, and how many wrong tries it takes before a new one */
 export const PAIR_MS = 2 * 60 * 1000
@@ -98,7 +99,7 @@ export async function pair(io: PairIo, hello: Record<string, unknown>, ctx: Pair
       const box = done.box
       if (typeof box !== 'string' || box.length > 2000) throw new Error('pairing: bad box')
       const v = JSON.parse(dec.decode(openBox(keys.toDesktop, Uint8Array.from(Buffer.from(box, 'base64')), enc.encode('pairDone'))))
-      phone = { key: bytes(v.key, 32), name: name(v.name), id: typeof v.id === 'string' && /^[\w-]{1,64}$/.test(v.id) ? v.id : '' }
+      phone = { key: bytes(v.key, 32), name: v.phoneModel === undefined ? name(v.name) : iphoneModel(v.phoneModel), id: typeof v.id === 'string' && /^[\w-]{1,64}$/.test(v.id) ? v.id : '' }
     } catch {
       // a wrong code: this side's box doesn't open
       const reason = ctx.failed()

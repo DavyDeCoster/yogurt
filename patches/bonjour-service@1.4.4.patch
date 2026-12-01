@@ -1,0 +1,48 @@
+diff --git a/dist/lib/registry.js b/dist/lib/registry.js
+--- a/dist/lib/registry.js
++++ b/dist/lib/registry.js
+@@ -68,8 +68,9 @@
+         const send = () => {
+             if (!service.activated || service.destroyed)
+                 return;
+-            mdns.query(service.fqdn, 'ANY', function () {
+-                sent = true;
++            mdns.query(service.fqdn, 'ANY', function (err) {
++                if (err) service.emit('error', err);
++                sent = !err;
+                 timer = setTimeout(++retries < 3 ? send : done, 250);
+                 timer.unref();
+             });
+@@ -98,13 +99,18 @@
+         const broadcast = () => {
+             if (!service.activated || service.destroyed)
+                 return;
+-            server.mdns.respond(packet, function () {
+-                if (!service.published) {
++            server.mdns.respond(packet, function (err) {
++                if (!service.activated || service.destroyed) return;
++                if (err) {
++                    service.published = false;
++                    service.emit('error', err);
++                }
++                else if (!service.published) {
+                     service.activated = true;
+                     service.published = true;
+                     service.emit('up');
+                 }
+-                delay = delay * REANNOUNCE_FACTOR;
++                delay = err ? 1000 : delay * REANNOUNCE_FACTOR;
+                 if (delay < REANNOUNCE_MAX_MS && !service.destroyed) {
+                     setTimeout(broadcast, delay).unref();
+                 }
+diff --git a/dist/lib/mdns-server.js b/dist/lib/mdns-server.js
+--- a/dist/lib/mdns-server.js
++++ b/dist/lib/mdns-server.js
+@@ -14,6 +14,7 @@
+         this.mdns.setMaxListeners(0);
+         this.mdns.on('query', this.respondToQuery.bind(this));
+         this.errorCallback = errorCallback !== null && errorCallback !== void 0 ? errorCallback : function (err) { throw err; };
++        this.mdns.on('error', this.errorCallback);
+     }
+     register(records) {
+         const shouldRegister = (record) => {

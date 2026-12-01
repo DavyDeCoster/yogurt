@@ -98,6 +98,17 @@ export function garbageSignal(tokens: ParakeetToken[], seconds: number): { flagg
 }
 
 /**
+ * Parakeet has no speech detector: a chime, a notification or a screenshot's shutter on the computer's audio comes out
+ * as a word ("Yeah.", "Oh"), where whisper's own detector finds no speech and writes nothing. Such a reading is unsure:
+ * of seven system sounds of 0.4 to 0.6 s, six gave means of -0.55 to -1.17 (one gave nothing), while 91 of 96 one-word
+ * replies in synthetic voices stayed above -0.5. So a chunk this short read this unsure is given to whisper, which keeps it only where it hears speech.
+ */
+export const BLIP_MAX_MS = 1500
+export const BLIP_LOGPROB = -0.5
+export const shortAndUnsure = (c: { samples: { length: number } }, meanLogprob: number | null): boolean =>
+  c.samples.length / 16 <= BLIP_MAX_MS && meanLogprob !== null && meanLogprob < BLIP_LOGPROB
+
+/**
  * Counts bad chunks in a row per track: ones Parakeet read like a language it doesn't know, and in which whisper heard
  * such a language too (a noisy room alone makes Parakeet unsure now and then). A good one starts the count again.
  * true: that was the last straw, the track goes back to whisper (and the count starts over).

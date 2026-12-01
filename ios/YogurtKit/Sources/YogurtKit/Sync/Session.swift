@@ -60,7 +60,7 @@ public final class NoiseSession: DesktopSession {
     /// 3 s of its reply, so hello goes straight after. A desktop that closes instead of answering, or whose answer
     /// doesn't verify, doesn't know this phone: `SyncError.unrecognised`.
     public static func open(_ transport: Transport, phone: KeyPair, desktopKey: Data, appVersion: String,
-                            rekeyBytes: Int = 1 << 30, rekeyAfter: Duration = .seconds(3600)) async throws -> NoiseSession {
+                            rekeyBytes: Int = 1 << 30, rekeyAfter: Duration = .seconds(3600), phoneModel: String? = nil) async throws -> NoiseSession {
         let noise = try NoiseKK(initiator: true, s: phone, rs: desktopKey, prologue: prologue)
         try await transport.send(noise.writeMessage(Data()))
         // a desktop that says nothing at all is slow or gone, not refusing: closing the transport ends the wait
@@ -74,7 +74,9 @@ public final class NoiseSession: DesktopSession {
         let s = NoiseSession(transport: transport, tx: send, rx: recv, rekeyBytes: rekeyBytes, rekeyAfter: rekeyAfter)
         s.readLoop()
         do {
-            let h = try await s.request("hello", ["appVersion": appVersion, "schema": 1], timeout: .seconds(10))
+            var body: [String: Any] = ["appVersion": appVersion, "schema": 1]
+            body["phoneModel"] = phoneModel
+            let h = try await s.request("hello", body, timeout: .seconds(10))
             s.hello = DesktopHello(desktopId: h["desktopId"] as? String ?? "", desktopName: h["desktopName"] as? String ?? "",
                                    desktopVersion: h["desktopVersion"] as? String ?? "", epoch: h["epoch"] as? String)
         } catch {

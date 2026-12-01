@@ -6,6 +6,7 @@ onlyBuiltDependencies:
   - esbuild
   - node-llama-cpp
 patchedDependencies:
+  bonjour-service@1.4.4: patches/bonjour-service@1.4.4.patch
   node-llama-cpp@3.22.1: patches/node-llama-cpp@3.22.1.patch
 overrides:
   simple-git: ^4.0.1

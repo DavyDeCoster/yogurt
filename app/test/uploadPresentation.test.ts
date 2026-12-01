@@ -2,7 +2,7 @@ import {readFileSync} from 'node:fs'
 import {afterEach,expect,it,vi} from 'vitest'
 import {useState,type ReactElement,type ReactNode} from 'react'
 import {Transcript} from '../src/renderer/src/components/Transcript'
-import {Swap,SwapText} from '../src/renderer/src/components/Swap'
+import {SwapText} from '../src/renderer/src/components/Swap'
 import {TranscriptionControl, TranscriptionNotice, transcriptionNotice, type TranscriptNotice} from '../src/renderer/src/components/Transcription'
 import {renderToStaticMarkup} from 'react-dom/server'
 import {stepUploadClock,uploadClock} from '../src/shared/audioUpload'
@@ -98,15 +98,22 @@ it('keeps the shared busy button box and label, without the extra inset edge',()
  expect(busy).not.toMatch(/border-color:|background:/)
  expect(busy).not.toMatch(/box-shadow|gradient/)
  for(const state of ['preparing','transcribing'] as const) {
-  const control=TranscriptionControl({state,onStop:()=>{}})
-  expect(control.props.className).toContain('note-resume-action')
+  const onStop=vi.fn()
+  const control=TranscriptionControl({state,onStop})
+  expect(control.props.className).toBe('ghost-btn note-resume-action')
+  expect(control.props['data-testid']).toBe('transcription-stop')
+  expect(control.props['aria-label']).toBe(state==='preparing'?'Cancel':'Stop transcription')
+  expect(control.props.title).toBe(control.props['aria-label'])
   expect(control.props['data-processing']).toBe('true')
   expect(control.props['aria-busy']).toBe('true')
   const children=elements(control)
   expect(children.find(e=>e.type===SwapText)?.props.text).toBe(state==='preparing'?'Preparing audio…':'Transcribing…')
   expect(children.some(e=>e.props.className==='chat-step')).toBe(false)
-  const icon=children.find(e=>e.type===Swap)!
-  expect(elements(Swap(icon.props)).some(e=>e.props.className==='summary-stop-square')).toBe(true)
+  const html=renderToStaticMarkup(control)
+  expect(html).toContain('data-icon="Loader"')
+  expect(html).toContain('class="summary-stop-square"')
+  control.props.onClick()
+  expect(onStop).toHaveBeenCalledOnce()
  }
 })
 it('steps minutes and hours without changing the chosen date, including midnight',()=>{

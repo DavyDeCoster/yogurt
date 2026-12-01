@@ -1,13 +1,14 @@
-import { AudioLines, Loader } from './Icons'
+import { AudioLines } from './Icons'
 import { InlineError } from './InlineError'
 import { t } from '../../../shared/i18n'
 import { transcriptionLabel, type TranscriptionState } from '../../../shared/transcription'
-import { Swap, SwapText } from './Swap'
+import { SwapText } from './Swap'
+import { StopIcon } from './StopIcon'
 
 export function TranscriptionControl({state,onStop}:{state:TranscriptionState;onStop:()=>void}) {
   const title=state==='preparing'?t('Cancel'):t('Stop transcription')
-  return <button className="workspace-button note-resume-action" data-processing="true" aria-busy="true" data-testid="transcription-stop" aria-label={title} title={title} onClick={onStop}>
-    <Swap show="busy" options={{busy:<span className="summary-stop-icon"><Loader className="flex-none" size={14}/><span className="summary-stop-square"/></span>}}/>
+  return <button className="ghost-btn note-resume-action" data-processing="true" aria-busy="true" data-testid="transcription-stop" aria-label={title} title={title} onClick={onStop}>
+    <StopIcon />
     <SwapText text={state==='preparing'?t('Preparing audio…'):state==='waiting-power'?t('Waiting for the charger'):t('Transcribing…')}/>
   </button>
 }

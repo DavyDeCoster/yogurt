@@ -48,8 +48,8 @@ electronFuses:
   enableNodeCliInspectArguments: false
   onlyLoadAppFromAsar: true
   enableEmbeddedAsarIntegrityValidation: true
-# Linux: `yogurt` becomes a launcher that starts Electron on X11 on a Wayland desktop (build/linux-launcher.sh)
-afterPack: scripts/linux-launcher.cjs
+# Mac gets its own executable UUID before signing; Linux gets its X11 launcher.
+afterPack: scripts/after-pack.cjs
 asarUnpack:
   # the notes model's engine loads native binaries; they can't run from inside the asar archive
   - "**/node_modules/node-llama-cpp/**"
@@ -88,6 +88,8 @@ mac:
     NSAppleEventsUsageDescription: Yogurt checks the browser tab's name to tell when you're in a call, and pauses your music while it records.
     # macOS 15 and later ask before an app can be found on the local network (Bonjour), which the iPhone app needs
     NSLocalNetworkUsageDescription: Yogurt lets your iPhone find this computer on your Wi-Fi so your notes can sync. Nothing goes through the internet.
+    NSBonjourServices:
+      - _yogurt._tcp
     # Electron's own defaults ("This app needs access to..."): Yogurt never asks for these, so plain words instead
     NSCameraUsageDescription: Yogurt doesn't use the camera.
     NSBluetoothAlwaysUsageDescription: Yogurt doesn't use Bluetooth.

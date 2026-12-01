@@ -72,6 +72,7 @@ export function fakeCaptureProc(meetingDir: string, startMs = 0, o: { speech?: b
   if (o.part) writeFileSync(join(meetingDir, `part.${o.part}.json`), JSON.stringify({ startMs }))
   let muted = !!o.micMuted, micFrom = 0
   let sent = 0, paused = false, ended = false
+  let speech = !!o.speech
   // like the helper: the chosen mic if it is here, else Auto; each start or switch says which mic records
   const here = (uid: string) => fakeMicList().some((m) => m.uid === uid)
   let mic: string | null = o.mic && here(o.mic) ? o.mic : null
@@ -92,7 +93,7 @@ export function fakeCaptureProc(meetingDir: string, startMs = 0, o: { speech?: b
   const settled: Record<Track, number> = { me: startMs, them: startMs }
   const SPEECH_STEP_MS = 700
   const speechAt = (ms: number) => {
-    if (!o.speech) return
+    if (!speech) return
     for (const e of SPEECH) {
       if (e.track === 'me' && (muted || e.at < micFrom)) continue
       const since = ms - e.at
@@ -178,6 +179,7 @@ export function fakeCaptureProc(meetingDir: string, startMs = 0, o: { speech?: b
       if (ended) return
       if (cmd === 'pause') paused = true
       else if (cmd === 'resume') paused = false
+      else if (/^speech [A-Za-z0-9-]+$/.test(cmd)) { speech = true; stdout.write(encodeFrame({ t: 'speech-ready', tracks: muted ? ['them'] : ['me', 'them'] })) }
       else if (/^(un)?mute [0-9]+$/.test(cmd)) {
         if (process.env.YOGURT_FAKE_MIC_ACK === 'missing') continue
         if (process.env.YOGURT_FAKE_MIC_ACK === 'slow') setTimeout(() => applyMute(cmd), 1800)

@@ -15,13 +15,17 @@ const ALL = /\b(?:all|every|each|across|any)\b/i
 const MINE = /\b(?:my|our)\s+(?:open\s+)?(?:action items?|to-?dos?|tasks|next steps|follow[- ]?ups?)\b/i
 const DECIDED = /\bwhat\s+(?:did|have|has)\s+(?:we|they|i|the team)\s+(?:decide|decided|agree|agreed)\b/i
 const RECAP = /\b(?:summari[sz]e|sum up|recap|overview|catch me up|what happened)\b/i
+// "what was standup about?": a meeting's subject, which its notes sum up. One or two words before "about", and not
+// someone's feelings or words ("what was Tarun worried about?"), so those and longer ones stay a find.
+const FEELING = 'worried|concerned|upset|unsure|sure|excited|nervous|happy|unhappy|mad|angry|curious|confused|talking|talked|saying|said|asking|asked|complaining|thinking|joking|arguing|mentioning|mentioned'
+const ABOUT = new RegExp(`\\bwhat\\s+(?:was|were)\\s+(?:the\\s+|my\\s+|our\\s+|today'?s\\s+|this\\s+|that\\s+)?(?:\\p{L}[\\p{L}\\p{N}'-]*\\s+)?(?!(?:${FEELING})\\s)\\p{L}[\\p{L}\\p{N}'-]*\\s+about\\b`, 'iu')
 const WENT = /\bhow\s+(?:did|do|does)\b.*\b(?:go|went)\b|\bhow\s+(?:was|were)\b|\bwhat\s+(?:did|do)\s+\p{L}+\s+(?:think|make)\s+of\b|\b(?:vibe|impression|gist)s?\b/iu
 
 export function questionKind(question: string, f: Filters): Kind {
   const dated = f.from !== undefined
   if (MINE.test(question) || DECIDED.test(question)) return 'across'
   if (GATHER.test(question) && (ALL.test(question) || dated)) return 'across'
-  if ((RECAP.test(question) || WENT.test(question)) && (dated || /\bmeetings\b/i.test(question))) return 'across'
-  if (RECAP.test(question) || WENT.test(question)) return 'overview'
+  if ((RECAP.test(question) || WENT.test(question) || ABOUT.test(question)) && (dated || /\bmeetings\b/i.test(question))) return 'across'
+  if (RECAP.test(question) || WENT.test(question) || ABOUT.test(question)) return 'overview'
   return 'find'
 }

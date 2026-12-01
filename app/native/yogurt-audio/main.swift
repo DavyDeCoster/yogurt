@@ -690,6 +690,7 @@ final class Recorder {
   var micUID: String? = argValue("--mic")
   /// Apple's live speech per track (macOS 26, when asked for with --speech), as Any so older Macs never see the type
   var speech: [String: Any] = [:]
+  var wantedSpeech = argValue("--speech")
   var micSpeechGeneration = 0
 
   init(dir: URL) {
@@ -746,7 +747,7 @@ final class Recorder {
 
   func start() {
     me.openWriter(); them.openWriter()
-    if let wanted = argValue("--speech") { startSpeech(wanted) }
+    if let wanted = wantedSpeech { startSpeech(wanted) }
     // a remembered mic that isn't here today: Auto, quietly (nothing was lost mid-meeting)
     if let uid = micUID, micDevice(uid: uid) == nil { log("the chosen microphone isn't here: using the Mac's"); micUID = nil }
     mic.device = micUID.flatMap(micDevice)
@@ -891,7 +892,7 @@ final class Recorder {
       } else {
         micMuted = !inputReady()
         if !micMuted { micFrom = boundary }
-        if !micMuted, let wanted = argValue("--speech") { startSpeech(wanted, micOnly: true) }
+        if !micMuted, let wanted = wantedSpeech { startSpeech(wanted, micOnly: true) }
       }
     }
     send(["t": "mic-muted", "id": id, "muted": micMuted, "ms": startOffsetMs + boundary])
@@ -902,6 +903,12 @@ final class Recorder {
     switch c {
     case "pause": paused = true; me.flushPending(); them.flushPending()
     case "resume": paused = false; me.resync(); them.resync()
+    case _ where c.hasPrefix("speech "):
+      let locale = String(c.dropFirst(7))
+      guard !finishing, wantedSpeech == nil, !locale.isEmpty,
+            locale.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) || (48...57).contains($0) || $0 == 45 }) else { return }
+      wantedSpeech = locale
+      startSpeech(locale)
     case _ where c.hasPrefix("mute ") || c.hasPrefix("unmute "):
       let fields = c.split(separator: " ")
       guard fields.count == 2, let id = Int(fields[1]) else { return }

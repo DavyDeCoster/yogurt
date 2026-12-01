@@ -207,6 +207,8 @@ export function hookTranscription(p: {
   store: Pick<Store, 'addSegments' | 'updateMeeting'> & Partial<Pick<Store, 'segments' | 'hideSegments' | 'meeting' | 'deleteSegments'>>
   /** the speech model, once setup has it */
   modelPath: () => string | undefined
+  /** On a small Mac, let the notes models go before loading speech; capture keeps feeding the pipeline. */
+  beforeLoad?: () => Promise<void> | undefined
   /** smaller speech models already on disk, best first: one takes over when the processor is too slow for the model (#156) */
   smallerModels?: () => string[]
   send: (seg: Omit<Segment, 'id'>) => void
@@ -273,6 +275,8 @@ export function hookTranscription(p: {
   const open = (id: string, later = false, options?: RecordedOptions): Session => {
     const have = sessions.get(id)
     if (have) return have
+    const ready = later ? undefined : p.beforeLoad?.()
+    const url = (srv: WhisperServer) => ready ? ready.then(() => srv.url()) : srv.url()
     // A later live session cannot finish audio awaiting deferred transcription; the recording itself can.
     const priorSegments=later?p.store.segments?.(id)??[]:[]
     const pendingBefore = later ? false : p.store.meeting?.(id)?.transcriptionPending
@@ -313,11 +317,11 @@ export function hookTranscription(p: {
           : told ? (parakeetCovers(told) ? `Parakeet (${basename(pk.model)}) reads both tracks, the language is given as ${told}; whisper (${basename(model)}) stands by` : `whisper (${basename(model)}) reads both tracks: Parakeet does not know ${told}`)
           : `Multi-language: whisper (${basename(pk.lid)}) hears each track's language first, then Parakeet (${basename(pk.model)}) reads the languages it covers and whisper (${basename(model)}) the rest`}`)
         // the models take a few seconds to load: start now, so the first chunk does not wait for them (not for a meeting read after it ends)
-        if (!pk) { if (later || !p.afterMeeting?.()) srv.url().catch((e) => console.error('whisper-server did not start', e)) }
+        if (!pk) { if (later || !p.afterMeeting?.()) url(srv).catch((e) => console.error('whisper-server did not start', e)) }
         else {
-          if (!told || parakeetCovers(told)) pkSrv!.url().catch((e) => console.error('parakeet-server did not start', e))
+          if (!told || parakeetCovers(told)) url(pkSrv!).catch((e) => console.error('parakeet-server did not start', e))
           // the whisper that hears languages (Multi-language only); the bigger one starts when a track needs it
-          if (!told) (lidSrv ?? srv).url().catch((e) => console.error('whisper-server did not start', e))
+          if (!told) url(lidSrv ?? srv).catch((e) => console.error('whisper-server did not start', e))
         }
         const pauseLive = (why: string) => {
           if (s.pipeline?.paused()) return
@@ -343,7 +347,7 @@ export function hookTranscription(p: {
             console.warn(`ASR ${why}: ${basename(next)} takes over for the rest of this meeting`)
             srv = serverFor(next, p.pidFile, p.server, { cpuOnly: true, keepCpu })
             srv.resetBudget()
-            srv.url().catch((e) => console.error('whisper-server did not start', e))
+            url(srv).catch((e) => console.error('whisper-server did not start', e))
             return
           }
           pauseLive(why)
@@ -353,7 +357,7 @@ export function hookTranscription(p: {
         /** a server beside the main whisper: on the processor and slower than the audio, live transcription pauses (the recording finishes it) */
         const beside = (x: WhisperServer, name: string): Target => {
           const slow = () => { if (!later && x.tooSlow) pauseLive(`${name} on the processor reads at ${x.cpuRtf ? `${x.cpuRtf.toFixed(2)} x` : 'more than'} the audio's length`) }
-          return { url: () => x.url(), recover: (reason, used) => recoverer(x, { slow, gaveUp: () => { if (!later) pauseLive(`${name} will not be started again this meeting`) } })(reason, used),
+          return { url: () => url(x), recover: (reason, used) => recoverer(x, { slow, gaveUp: () => { if (!later) pauseLive(`${name} will not be started again this meeting`) } })(reason, used),
             timeoutMs: (n) => (later && x.cpuOnly ? Math.max(x.timeoutMs(n), Math.round((n / 16) * 10)) : x.timeoutMs(n)), onTimed: (n, ms, used) => { x.timed(n, ms, used); slow() } }
         }
         // parakeet-server that can't be brought back pauses nothing: the transcriber hands its chunks, then its track, to whisper
@@ -374,7 +378,7 @@ export function hookTranscription(p: {
           },
           onUncovered: (language: string) => { try { p.uncovered?.(language) } catch (e) { console.error('noting a language Parakeet does not cover failed', e) } },
         }
-        transcribe = createTranscriber({ ...(parakeet ? { parakeet } : {}), url: () => srv.url(), recover: (reason, used) => recoverer(srv, { slow: tooSlow, gaveUp })(reason, used),
+        transcribe = createTranscriber({ ...(parakeet ? { parakeet } : {}), url: () => url(srv), recover: (reason, used) => recoverer(srv, { slow: tooSlow, gaveUp })(reason, used),
           // a saved recording has no hurry: on the processor a request may take 10 times its audio
           timeoutMs: (n) => (later && srv.cpuOnly ? Math.max(srv.timeoutMs(n), Math.round((n / 16) * 10)) : srv.timeoutMs(n)),
           onTimed: (n, ms, used) => { srv.timed(n, ms, used); tooSlow() },

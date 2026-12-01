@@ -13,10 +13,12 @@ struct NoteView: View {
     var claim: String? = nil
     /// where the transcript says the claim; looked up before the note shows, so it opens there without a flash
     @State private var found: Int?
+    var trashed: (String) -> Void = { _ in }
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var tab: Tab?
     @State private var renaming = false
+    @State private var confirmDeleteAudio = false
     @State private var newTitle = ""
     @State private var toast: String?
     @State private var toastTask: Task<Void, Never>?
@@ -104,6 +106,16 @@ struct NoteView: View {
                     .accessibilityIdentifier("note-ask")
             }
             ToolbarItem(placement: .topBarTrailing) { menu(meeting, folders: folders, inFolders: inFolders) }
+        }
+        .alert(S.deleteAudioQuestion, isPresented: $confirmDeleteAudio) {
+            Button(S.cancel, role: .cancel) {}
+            Button(S.deleteAudio, role: .destructive) {
+                do { try player.deleteAudio(meetingId: meetingId, model: model) }
+                catch { say(S.deleteAudioFailed) }
+            }
+        } message: {
+            let unsent = model.store.awaitsFirstUpload(meetingId)
+            Text(unsent ? S.deleteAudioBody + "\n\n" + S.unsyncedAudioBody : S.deleteAudioBody)
         }
         .alert(S.renameTitle, isPresented: $renaming) {
             TextField(S.title, text: $newTitle)
@@ -208,12 +220,20 @@ struct NoteView: View {
                     }
                 } label: { Label(S.addToFolder, systemImage: "folder") }
             }
+            if player.canDeleteAudio || m.trashedAt == nil { Divider() }
+            if player.canDeleteAudio {
+                Button(S.deleteAudio, systemImage: "waveform.slash", role: .destructive) { confirmDeleteAudio = true }
+                    .tint(Color(uiColor: .systemRed))
+                    .disabled(audioShare != nil || model.sync.uploadingId == meetingId)
+            }
             if m.trashedAt == nil {
-                Divider()
-                Button(role: .destructive) {
-                    change(Op(kind: .trash, meetingId: meetingId))
+                Button(S.moveToTrash, systemImage: "trash", role: .destructive) {
+                    do { try model.send(Op(kind: .trash, meetingId: meetingId)) }
+                    catch { say(S.notSaved); return }
+                    trashed(meetingId)
                     dismiss()
-                } label: { Label(S.moveToTrash, systemImage: "trash") }
+                }
+                .tint(Color(uiColor: .systemRed))
             }
         } label: {
             Image(systemName: "ellipsis").accessibilityLabel(S.more)
@@ -306,13 +326,10 @@ struct NoteView: View {
         }
     }
 
-    /// Edits other than My notes show once the computer has taken them, so say when that has to wait.
     private func change(_ op: Op) {
-        model.send(op)
-        // on its own there is no computer to wait for
-        guard model.engine.status.isPaired else { return }
-        if case .connected = model.engine.status { return }
-        say(S.changeQueued)
+        do {
+            if let message = try model.send(op) { say(message) }
+        } catch { say(S.notSaved) }
     }
 
     @ViewBuilder private var toastView: some View {
@@ -336,16 +353,24 @@ struct NoteView: View {
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .accessibilityIdentifier("share-audio-progress")
         } else if let toast {
-            Text(toast)
-                .font(.footnote)
-                .foregroundStyle(Theme.ink)
-                .padding(.horizontal, 14).padding(.vertical, 10)
-                .background(Theme.float, in: Capsule())
-                .overlay(Capsule().strokeBorder(Theme.line))
-                .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
-                .padding(.bottom, 16).padding(.horizontal, 20)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
+            NoteToast(text: toast)
         }
+    }
+}
+
+struct NoteToast: View {
+    let text: String
+
+    var body: some View {
+        Text(text)
+            .font(.footnote)
+            .foregroundStyle(Theme.ink)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Theme.float, in: Capsule())
+            .overlay(Capsule().strokeBorder(Theme.line))
+            .shadow(color: .black.opacity(0.08), radius: 12, y: 4)
+            .padding(.bottom, 16).padding(.horizontal, 20)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
     }
 }
 
@@ -357,9 +382,9 @@ struct SummaryPane: View {
     var body: some View {
         if let summary = notes?.summary, !summary.isEmpty {
             VStack(alignment: .leading, spacing: 14) {
-                if notes?.summarySource == .phoneDraft {
-                    // on its own no computer writes a final one
-                    Label(model.engine.status.isPaired ? S.draftSummary : S.writtenHere, systemImage: "iphone")
+                if let notes, notes.summarySource == .phoneDraft {
+                    let localOnly = model.store.staysOnPhone(notes.meetingId)
+                    Label(model.engine.status.isPaired && !localOnly ? S.draftSummary : S.writtenHere, systemImage: "iphone")
                         .font(.footnote)
                         .foregroundStyle(Theme.muted)
                 }
@@ -466,7 +491,7 @@ struct MyNotesPane: View {
 
 struct TranscriptPane: View {
     let meetingId: String
-    /// recorded on one iPhone in a room: nobody is named, so each line stands on its own
+    /// recorded on one iPhone in a room, without speaker labels
     var oneMic = false
     /// scrolls to the turn this moment falls in, once, and marks it
     var atMs: Int? = nil
@@ -476,6 +501,8 @@ struct TranscriptPane: View {
     @Environment(AppModel.self) private var model
     /// nil until read; a long transcript is read off the main thread
     @State private var segments: [Segment]?
+    @State private var bubbles: [RoomBubble] = []
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var scrolled = false
 
     var body: some View {
@@ -484,19 +511,37 @@ struct TranscriptPane: View {
             if let segments { lines(segments) } else { Color.clear.frame(height: 1) }
         }
         .task(id: revision) {
-            segments = await model.reader.segments(meetingId)
+            let read = await model.reader.segments(meetingId)
+            guard !Task.isCancelled else { return }
+            if oneMic {
+                bubbles = RoomBubble.group(read.map { .init(startMs: $0.startMs, endMs: $0.endMs, text: $0.text) })
+            }
+            segments = read
             if let atMs, !scrolled, let target = target(atMs) {
-                scrolled = true
                 // after the lines are laid out
                 try? await Task.sleep(for: .milliseconds(80))
-                withAnimation(.easeOut(duration: 0.25)) { proxy?.scrollTo(target, anchor: .center) }
+                guard !Task.isCancelled else { return }
+                scrolled = true
+                withAnimation(oneMic && reduceMotion ? nil : .easeOut(duration: 0.25)) { proxy?.scrollTo(target, anchor: .center) }
             }
         }
     }
 
     @ViewBuilder private func lines(_ segments: [Segment]) -> some View {
-        if segments.isEmpty {
+        if oneMic ? bubbles.isEmpty : segments.isEmpty {
             Text(S.noTranscript).font(.subheadline).foregroundStyle(Theme.muted)
+        } else if oneMic {
+            let position: Int? = if let player, player.touched, player.isReady { player.positionMs } else { atMs }
+            let marked = position.flatMap { target($0) }
+            LazyVStack(alignment: .leading, spacing: 5) {
+                ForEach(bubbles) { bubble in
+                    let play: (() -> Void)? = if let player, player.isReady, !player.blocked {
+                        { player.playFrom(lineAt: bubble.startMs) }
+                    } else { nil }
+                    RoomTranscriptBubble(bubble: bubble, marked: bubble.id == marked, play: play)
+                        .id(bubble.id)
+                }
+            }
         } else {
             let all = turns(segments)
             let starts = all.map(\.first.startMs)
@@ -510,12 +555,10 @@ struct TranscriptPane: View {
                     let marked = markedIndex == turn.first.index
                     VStack(alignment: .leading, spacing: 6) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            if !oneMic {
-                                Text(speaker(turn.first.speaker))
-                                    .font(.subheadline.weight(.semibold))
-                                    .foregroundStyle(Theme.ink)
-                                Spacer(minLength: 8)
-                            }
+                            Text(speaker(turn.first.speaker))
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(Theme.ink)
+                            Spacer(minLength: 8)
                             Text(Format.offset(turn.first.startMs))
                                 .font(.caption.monospacedDigit())
                                 .foregroundStyle(Theme.muted)
@@ -539,6 +582,7 @@ struct TranscriptPane: View {
 
     /// the turn a moment falls in: the last one starting at or before it
     private func target(_ ms: Int) -> Int? {
+        if oneMic { return (bubbles.last { $0.startMs <= ms } ?? bubbles.first)?.id }
         guard let segments else { return nil }
         let all = turns(segments)
         return (all.last { $0.first.startMs <= ms } ?? all.first)?.first.index
@@ -548,7 +592,7 @@ struct TranscriptPane: View {
     private func turns(_ segments: [Segment]) -> [(first: Segment, text: String)] {
         var out: [(first: Segment, text: String)] = []
         for s in segments {
-            if !oneMic, let last = out.last, last.first.speaker == s.speaker {
+            if let last = out.last, last.first.speaker == s.speaker {
                 out[out.count - 1].text += " " + s.text
             } else {
                 out.append((s, s.text))

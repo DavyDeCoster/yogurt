@@ -44,6 +44,7 @@ import { RecordingHint } from '../components/RecordingHint'
 import { FolderChip, FolderPicker, type FolderSuggestion } from '../components/FolderPicker'
 import { FolderName } from '../components/FolderDialogs'
 import { Swap } from '../components/Swap'
+import { StopIcon } from '../components/StopIcon'
 
 const RECORDING_CONTROL_TREATMENT: 'neutral-icons' | 'accent-icons' | 'word' = 'neutral-icons'
 
@@ -433,7 +434,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                     {actionPresence.value && <button data-testid="note-resume" {...actionPresence.props} disabled={starting && !stopAction}
                       onClick={() => { if (stopAction) void window.yogurt.notes.stop(id).catch(console.error); else void resumeRecording() }}
                       aria-label={resumeLabel} className="ghost-btn note-resume-action" title={stopAction ? resumeLabel : t('Resume recording in this note')}>
-                      {!stopAction && <Mic className="flex-none" size={14} aria-hidden="true" />}
+                      {stopAction ? <StopIcon /> : <Mic className="flex-none" size={14} aria-hidden="true" />}
                       {starting && !stopAction ? t('Preparing…') : resumeLabel}
                     </button>}
                   </div>}

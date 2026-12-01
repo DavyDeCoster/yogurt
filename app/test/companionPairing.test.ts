@@ -1,5 +1,6 @@
-import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { Server } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore } from '../src/main/store'
@@ -36,6 +37,18 @@ async function make(o: Partial<CompanionDeps> = {}) {
 const devices = (store: ReturnType<typeof openStore>) => store.db.prepare('SELECT id, name, public_key FROM companion_devices').all()
 
 describe('companion pairing', () => {
+  it.each([
+    ['iPhone18,1', 'iPhone 17 Pro'],
+    ['iPhone999,1', 'iPhone'],
+    [undefined, 'Test iPhone'],
+  ])('uses a sealed model when supplied, with a legacy name fallback (%s)', async (phoneModel, name) => {
+    const { c } = await make()
+    const { code } = await c.startPairing()
+    const result = await pairAsPhone(c.port()!, code, generateKeyPair(), 'Test iPhone', { phoneModel })
+    expect(result.result.type).toBe('pairOk')
+    expect(c.status().paired?.name).toBe(name)
+  })
+
   it('an advert the network refuses (no Local Network permission, a firewall) says so instead of showing a code as if all is well', async () => {
     const advertiser: Advertiser = { publish: () => {}, stop: () => {} }
     const { c } = await make({ advertiser })
@@ -47,20 +60,54 @@ describe('companion pairing', () => {
     expect(c.status().error).toBe('network')
     expect(c.status().pairing).not.toBeNull()
     expect(pushed.at(-1)).toBe('network')
-    // trying again starts from a clean slate
+    // Closing or retrying a code does not mean the network recovered.
     await c.cancelPairing()
+    expect(c.status()).toMatchObject({ pairing: null, error: 'network' })
     await c.startPairing()
+    expect(c.status().error).toBe('network')
+    advertiser.onRecovery?.()
     expect(c.status().error).toBeNull()
   })
 
   it('is off until pairing starts: no port, no advert, and a desktop id plus a sealed key on disk', async () => {
+    using listen = vi.spyOn(Server.prototype, 'listen')
     const { c, adverts, dir } = await make()
+    c.status() // opening Settings reads status
+    expect(listen).not.toHaveBeenCalled()
     expect(c.port()).toBeNull()
     expect(adverts.filter(Boolean)).toEqual([])
     const saved = JSON.parse(readFileSync(join(dir, 'companion.json'), 'utf8'))
     expect(saved.id).toBe(c.desktopId)
     expect(saved.privateKey).toMatch(/^sealed:/)
     expect(c.status()).toEqual({ paired: null, pairing: null, pairingClosed: null, error: null, connected: false, syncing: false })
+  })
+
+  it('clears the network hint when announcements recover or an authenticated phone connects', async () => {
+    const advertiser: Advertiser = { publish: () => {}, stop: () => {} }
+    const { c } = await make({ advertiser })
+    const { code } = await c.startPairing()
+    advertiser.onFailure?.()
+    expect(c.status().error).toBe('network')
+    advertiser.onRecovery?.()
+    expect(c.status().error).toBeNull()
+    advertiser.onFailure?.()
+    const phone = generateKeyPair()
+    const paired = await pairAsPhone(c.port()!, code, phone)
+    expect(paired.result).toEqual({ type: 'pairOk' })
+    expect(c.status().error).toBeNull()
+    advertiser.onFailure?.()
+    const connected = await session(c.port()!, phone, paired.desktop!.key)
+    try {
+      expect(c.status()).toMatchObject({ connected: false, error: 'network' })
+      expect((await connected.request('hello', { appVersion: '1', schema: 1 })).type).toBe('ok')
+      expect(c.status()).toMatchObject({ connected: true, error: null })
+      // An advertisement failure cannot say the phone cannot see a computer it is connected to.
+      advertiser.onFailure?.()
+      expect(c.status().error).toBeNull()
+    } finally {
+      connected.close()
+      await connected.raw.closed
+    }
   })
 
   it('pairs with the right code: the phone is stored, the advert says pairing=0 and the phone has the desktop key', async () => {
@@ -214,13 +261,17 @@ describe('companion pairing', () => {
   })
 
   it('the code expires after two minutes', async () => {
-    const { c, adverts, tick } = await make()
+    const advertiser: Advertiser = { publish: () => {}, stop: vi.fn() }
+    const { c, tick } = await make({ advertiser })
     const { code, expiresAt } = await c.startPairing()
+    advertiser.onFailure?.()
     expect(expiresAt).toBe(1_000_000 + 120_000)
+    vi.mocked(advertiser.stop).mockClear()
     tick(120_000)
     expect(c.status().pairing).toBeNull()
     expect(c.status().pairingClosed).toBe('expired')
-    await expect.poll(() => adverts.at(-1)).toBeNull()
+    expect(c.status().error).toBe('network')
+    await expect.poll(() => vi.mocked(advertiser.stop).mock.calls.length).toBeGreaterThan(0)
     // not paired, so the server is off
     await expect.poll(() => c.port()).toBeNull()
     // pairing again opens it once more, with a fresh window

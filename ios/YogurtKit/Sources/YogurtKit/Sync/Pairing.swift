@@ -48,7 +48,7 @@ private func bytes(_ v: Any?, _ n: Int) throws -> Data {
 /// responder B. The desktop gives each step 3 s and the whole exchange 10 s, so the code is typed before this runs.
 /// sid = desktopSession ‖ phoneSession, CI = "yogurt-pair-v1" ‖ desktopSession ‖ phoneSession. Throws
 /// `SyncError.remote("busy")` when the desktop asks to try again in a moment.
-func pairExchange(_ t: Transport, code: String, phoneName: String, phoneKey: Data, phoneId: String) async throws -> PairedDesktop {
+func pairExchange(_ t: Transport, code: String, phoneName: String, phoneKey: Data, phoneId: String, phoneModel: String? = nil) async throws -> PairedDesktop {
     let phoneSession = Sodium.random(16)
     try await frame(t, ["type": "pairHello", "v": 1, "phoneSession": phoneSession.base64EncodedString(), "phoneName": phoneName])
     let start = try await message(t, "pairStart")
@@ -68,7 +68,9 @@ func pairExchange(_ t: Transport, code: String, phoneName: String, phoneKey: Dat
             guard let key = try? bytes(v["key"], 32), let id = v["id"] as? String else { return nil }
             return PairedDesktop(id: id, name: (v["name"] as? String) ?? "Computer", key: key)
         }
-    let mine = try JSONSerialization.data(withJSONObject: ["key": phoneKey.base64EncodedString(), "name": phoneName, "id": phoneId])
+    var identity = ["key": phoneKey.base64EncodedString(), "name": phoneName, "id": phoneId]
+    identity["phoneModel"] = phoneModel
+    let mine = try JSONSerialization.data(withJSONObject: identity)
     try await frame(t, ["type": "pairDone", "box": try Box.seal(key: keys.toDesktop, plaintext: mine, ad: enc("pairDone")).base64EncodedString()])
     _ = try await message(t, "pairOk")
     guard let desktop else { throw PairingError.wrongCode }

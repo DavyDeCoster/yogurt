@@ -1,9 +1,11 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { shell } from 'electron'
 import { hookCompanion } from '../src/main/companion/ipc'
 import type { CompanionStatus } from '../src/shared/companion'
 
 const handlers = new Map<string, (...args: unknown[]) => unknown>()
 vi.mock('electron', () => ({
+  shell: { openExternal: vi.fn(async () => {}) },
   ipcMain: { handle: (channel: string, handler: (...args: unknown[]) => unknown) => handlers.set(channel, handler) },
 }))
 
@@ -26,9 +28,20 @@ function fake(o: { start?: () => Promise<{ code: string; expiresAt: number }> } 
 
 const call = (channel: string) => handlers.get(channel)!({})
 
-beforeEach(() => handlers.clear())
+beforeEach(() => { handlers.clear(); vi.clearAllMocks() })
+afterEach(() => vi.unstubAllGlobals())
 
 describe('companion IPC', () => {
+  it('opens only the fixed privacy pane on macOS, ignoring renderer-supplied URLs', async () => {
+    vi.stubGlobal('process', { ...process, platform: 'darwin' })
+    hookCompanion({ companion: Promise.resolve(undefined), send: () => {} })
+    await handlers.get('companion:open-network-settings')!({}, 'https://example.invalid', 'file:///tmp/example')
+    expect(shell.openExternal).toHaveBeenCalledExactlyOnceWith('x-apple.systempreferences:com.apple.preference.security')
+    vi.stubGlobal('process', { ...process, platform: 'win32' })
+    await call('companion:open-network-settings')
+    expect(shell.openExternal).toHaveBeenCalledOnce()
+  })
+
   it('waits for the companion, answers its status and pushes changes to the window', async () => {
     const f = fake()
     const sent: CompanionStatus[] = []

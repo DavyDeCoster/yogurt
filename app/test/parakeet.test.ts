@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asrKillSwitch, engineFor, garbageSignal, garbageWatch, GARBAGE_CHUNKS, judgeable, PARAKEET_LANGUAGES, PARAKEET_MAX_PASS_S, parakeetCovers, parakeetPasses, parakeetSegments, type ParakeetToken } from '../src/main/asr/parakeet'
+import { asrKillSwitch, engineFor, garbageSignal, garbageWatch, GARBAGE_CHUNKS, judgeable, shortAndUnsure, PARAKEET_LANGUAGES, PARAKEET_MAX_PASS_S, parakeetCovers, parakeetPasses, parakeetSegments, type ParakeetToken } from '../src/main/asr/parakeet'
 import { wholeSegments } from '../src/main/asr/transcribe'
 import { chunker, type Chunk } from '../src/main/asr/chunker'
 
@@ -120,6 +120,21 @@ describe('falling back to whisper', () => {
     // a long faint sound, and a chunk nobody measured
     expect(judgeable(chunk(12, 300))).toBe(false)
     expect(judgeable(chunk(12))).toBe(false)
+  })
+  it('a sound of a second or so that Parakeet is unsure of is not taken at its word; a sure short reply, and anything longer, is', () => {
+    const chunk = (seconds: number) => ({ samples: new Float32Array(seconds * 16000) })
+    // a chime read as "Yeah.": an unsure first piece, then pieces that follow from it
+    const chime = [-1.41, -0.0001, -0.69], reply = [-0.03, -0.001, -0.15]
+    const mean = (xs: number[]) => xs.reduce((a, b) => a + b, 0) / xs.length
+    expect(shortAndUnsure(chunk(0.7), mean(chime))).toBe(true)
+    expect(shortAndUnsure(chunk(0.8), -1.17)).toBe(true)
+    expect(shortAndUnsure(chunk(0.7), mean(reply))).toBe(false)
+    expect(shortAndUnsure(chunk(1.5), -0.51)).toBe(true)
+    expect(shortAndUnsure(chunk(1.5), -0.5)).toBe(false)
+    // a sentence: the track's own check is for those (judgeable)
+    expect(shortAndUnsure(chunk(1.6), -1.2)).toBe(false)
+    // nothing read: nothing to doubt
+    expect(shortAndUnsure(chunk(0.7), null)).toBe(false)
   })
 })
 

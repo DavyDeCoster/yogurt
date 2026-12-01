@@ -54,7 +54,7 @@ export async function raw(port: number): Promise<Raw> {
 export type PairResult = { result: Record<string, unknown>; desktop?: { key: Uint8Array; name: string; id: string }; start?: Record<string, unknown> }
 
 /** The phone's side of pairing with this code; a wrong code still sends pairDone (sealed under its own key). */
-export async function pairAsPhone(port: number, code: string, phone: KeyPair, name = 'Test iPhone', o: { beforeDone?: () => Promise<void> } = {}): Promise<PairResult> {
+export async function pairAsPhone(port: number, code: string, phone: KeyPair, name = 'Test iPhone', o: { beforeDone?: () => Promise<void>; phoneModel?: string } = {}): Promise<PairResult> {
   const c = await raw(port)
   try {
     const phoneSession = crypto.getRandomValues(new Uint8Array(16))
@@ -74,7 +74,7 @@ export async function pairAsPhone(port: number, code: string, phone: KeyPair, na
       desktop = { key: unb64(v.key), name: v.name, id: v.id }
     } catch { /* wrong code */ }
     await o.beforeDone?.()
-    const mine = enc.encode(JSON.stringify({ key: b64(phone.publicKey), name, id: 'phone-' + b64(phone.publicKey).slice(0, 8).replace(/[^\w]/g, 'x') }))
+    const mine = enc.encode(JSON.stringify({ key: b64(phone.publicKey), name, phoneModel: o.phoneModel, id: 'phone-' + b64(phone.publicKey).slice(0, 8).replace(/[^\w]/g, 'x') }))
     c.sendJson({ type: 'pairDone', box: b64(sealBox(keys.toDesktop, mine, enc.encode('pairDone'))) })
     return { result: await c.json(), desktop, start }
   } finally {

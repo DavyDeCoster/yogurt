@@ -49,6 +49,32 @@ async function paired(o: Partial<CompanionDeps> = {}) {
 const frame = (payload: Uint8Array) => { const b = Buffer.alloc(2 + payload.length); b.writeUInt16BE(payload.length); b.set(payload, 2); return b }
 
 describe('companion sessions', () => {
+  it('refreshes an already-paired phone model on hello without replacing its identity', async () => {
+    const { c, store, connect } = await paired()
+    const identity = () => store.db.prepare('SELECT id, public_key, paired_at FROM companion_devices').get()
+    const before = identity()
+    const names: (string | undefined)[] = []
+    c.onStatus(s => names.push(s.paired?.name))
+    const first = await connect()
+    try {
+      expect((await first.request('hello', { schema: 1, phoneModel: 'iPhone18,1' })).type).toBe('ok')
+      expect(c.status().paired?.name).toBe('iPhone 17 Pro')
+      expect(names).toContain('iPhone 17 Pro')
+      expect(identity()).toEqual(before)
+    } finally { first.close(); await first.raw.closed }
+    const next = await connect()
+    try {
+      // An older phone omits the new field, so the stored display name survives.
+      await next.request('hello', { schema: 1 })
+      expect(c.status().paired?.name).toBe('iPhone 17 Pro')
+      await next.request('hello', { schema: 2, phoneModel: 'iPhone999,1' })
+      expect(c.status().paired?.name).toBe('iPhone 17 Pro')
+      await next.request('hello', { schema: 1, phoneModel: 'iPhone999,1' })
+      expect(c.status().paired?.name).toBe('iPhone')
+      expect(identity()).toEqual(before)
+    } finally { next.close(); await next.raw.closed }
+  })
+
   it('answers hello and pull over Noise KK with the paired key', async () => {
     const { c, store, connect } = await paired()
     const m = store.createMeeting({ ...base, title: 'Kiwi review', startedAt: 1000 })
