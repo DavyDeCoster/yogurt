@@ -29,6 +29,22 @@ describe('validateCatalog', () => {
     expect(r.catalog.asr.some((a) => a.id === p.languageId)).toBe(true)
     expect(r.catalog.parakeetServer).toMatchObject({ bundled: true })
   })
+  it('pins the voice model like the others: a URL, a sha256, its size, an allowed licence with its credit', () => {
+    const r = validateCatalog(real, licenses)
+    if (!r.ok) throw new Error(r.errors.join('; '))
+    const v = r.catalog.voices!
+    expect(v.url).toMatch(/^https:\/\/github\.com\/k2-fsa\/sherpa-onnx\/releases\/download\/[\w-]+\/nemo_en_titanet_large\.onnx$/)
+    expect(v.sha256).toMatch(sha)
+    expect(v.bytes).toBe(101_405_493)
+    expect(v.license).toBe('CC-BY-4.0')
+    expect(v.attribution).toMatch(/NVIDIA/)
+    expect(validateCatalog(real, licenses.filter((l) => l !== 'CC-BY-4.0')).ok).toBe(false)
+    expect(validateCatalog({ ...shipped, voices: { ...v, sha256: 'not-a-hash' } }, licenses).ok).toBe(false)
+  })
+  it('a catalog without a voice model is still a catalog (nobody is told apart by voice)', () => {
+    const { voices: _v, ...rest } = shipped
+    expect(validateCatalog(rest, licenses).ok).toBe(true)
+  })
   it('a catalog without Parakeet is still a catalog (whisper reads everything)', () => {
     const { parakeet: _p, parakeetServer: _s, ...rest } = shipped
     expect(validateCatalog(rest, licenses).ok).toBe(true)

@@ -10,7 +10,10 @@ import type { Embedder } from './embedder'
 import { retrieve, type Item } from './retrieve'
 import { withoutPreamble } from '../../shared/answerPreamble'
 import { byMeeting, libraryPrompt, type History } from './prompt'
-import { citedIn, tidyCitations } from '../../shared/citations'
+import { citedIn, tidyCitations, tidyAgentCitations } from '../../shared/citations'
+import { runAgent } from './agent'
+import { createAskTools } from './agentTools'
+import { recordAgentStep } from '../../shared/askAgent'
 import { attachContext } from '../../shared/askContext'
 
 /** room kept for the tokenizer guessing low */
@@ -28,7 +31,7 @@ export const titleOf = (q: string) => {
 }
 
 type Deps = {
-  store: Pick<Store, 'meeting' | 'notes' | 'segments' | 'segmentHits' | 'speakerOrder'>; library: Library; indexer: Pick<Indexer, 'ensure' | 'vectors'>; embedder: Pick<Embedder, 'query' | 'ready'>
+  store: Pick<Store, 'meeting' | 'notes' | 'segments' | 'segmentHits' | 'speakerOrder' | 'search' | 'folders' | 'folderMeetingIds'>; library: Library; indexer: Pick<Indexer, 'ensure' | 'vectors'>; embedder: Pick<Embedder, 'query' | 'ready'>
   queue: Pick<Queue, 'enqueue'>; model: Pick<NotesModel, 'llm'> & Partial<Pick<NotesModel, 'needsLoad'>>
   send: (v: ConversationView) => void
   sendList: (l: ConversationSummary[]) => void
@@ -38,6 +41,10 @@ type Deps = {
   waitsForModel: () => boolean
   /** reading a meeting in ahead of a question is fine now (no recording that needs the room) */
   warmAllowed?: () => boolean
+  onAgentRead?: (trace: import('./agent').AgentReadTrace) => void
+  betaEnabled?: () => boolean
+  agentEnabled?: () => boolean
+  locale?: () => string
   now?: () => number
 }
 
@@ -55,7 +62,7 @@ export function hookConversations(p: Deps) {
     if (!list) {
       // Only a question that was waiting for the download resumes after a restart.
       list = p.library.turns(id)
-        .map((t) => ({ id: t.id, question: t.question, answer: t.answer, scope: t.scope, status: t.waitingModel ? 'waiting' as const : t.stopped || !t.answer ? 'stopped' as const : 'done' as const, sources: t.sources }))
+        .map((t) => ({ id: t.id, question: t.question, answer: t.answer, scope: t.scope, askBeta: t.askBeta, steps: t.steps, status: t.waitingModel ? 'waiting' as const : t.stopped || !t.answer ? 'stopped' as const : 'done' as const, sources: t.sources }))
       open.set(id, list)
     }
     return list
@@ -64,7 +71,7 @@ export function hookConversations(p: Deps) {
     chips.some(chip => chip.kind === 'meeting' && p.store.meeting(chip.id)?.transcriptionDeferred)
   const view = (id: string): ConversationView | undefined => {
     const c = p.library.conversation(id)
-    return c && { ...(waitsForTranscript(attachContext(c.chips, c.draftChips)) ? { waitsForTranscript: true } : {}), id, title: c.title, chips: p.library.describe(c.chips), draftChips: p.library.describe(c.firstChips === null ? c.chips : c.draftChips), firstChips: c.firstChips === null ? null : p.library.describe(c.firstChips), draft: c.draft, turns: turns(id).map((t) => ({ ...t, sources: [...t.sources] })), waitsForMeeting: p.waitsForMeeting(), waitsForModel: p.waitsForModel() }
+    return c && { ...(waitsForTranscript(attachContext(c.chips, c.draftChips)) ? { waitsForTranscript: true } : {}), askBeta: turns(id).find(t => t.status === 'waiting' || t.status === 'answering')?.askBeta ?? p.betaEnabled?.() === true, id, title: c.title, chips: p.library.describe(c.chips), draftChips: p.library.describe(c.firstChips === null ? c.chips : c.draftChips), firstChips: c.firstChips === null ? null : p.library.describe(c.firstChips), draft: c.draft, turns: turns(id).map((t) => ({ ...t, sources: [...t.sources] })), waitsForMeeting: p.waitsForMeeting(), waitsForModel: p.waitsForModel() }
   }
   const list = (): ConversationSummary[] => p.library.conversations().map((c) => ({ id: c.id, title: c.title, updatedAt: c.updatedAt, chips: p.library.describe(c.chips), draft: c.draft }))
   const push = (id: string) => { const v = view(id); if (v) p.send(v) }
@@ -103,7 +110,7 @@ export function hookConversations(p: Deps) {
     return { items: kept, history: recent }
   }
 
-  /** A resumed question keeps its saved turn and context. */
+  /** Resuming or regenerating keeps the saved turn, its scope and only the history before it. */
   function ask(id: string | null, raw: string, o: { scope?: string[] } = {}, resume?: number): { id: string; done: Promise<void>; waitsForTranscript?: true } {
     const question = raw.trim().slice(0, 4000)
     if (id && !p.library.conversation(id)) throw new Error('Conversation not found')
@@ -111,49 +118,83 @@ export function hookConversations(p: Deps) {
     if (!question) return { id: id ?? '', done: Promise.resolve() }
     const cid = id ?? p.library.current([], true)
     const conversation = p.library.conversation(cid)!
-    const chips = attachContext(conversation.chips, conversation.draftChips)
+    const previous = resume === undefined ? undefined : turns(cid).find(t => t.id === resume)
+    if (resume !== undefined && !previous) throw new Error('Turn not found')
+    const chips = previous ? previous.scope ?? conversation.chips : attachContext(conversation.chips, conversation.draftChips)
     if (waitsForTranscript(chips)) return { id: cid, done: Promise.resolve(), waitsForTranscript: true }
     if (!conversation.title) p.library.renameConversation(cid, titleOf(question))
     const scope = p.library.scope(chips) ?? o.scope
-    const single = singleOf(chips)
+    const beta = previous?.status === 'waiting' ? previous.askBeta === true : p.betaEnabled?.() === true
+    const agent = beta && p.agentEnabled?.() === true
+    const single = agent ? undefined : singleOf(chips)
     const all = turns(cid)
     // asking again after a failure replaces the failed turn
-    while (all.at(-1)?.status === 'failed') all.pop()
+    if (beta) {
+      if (!previous) while (all.at(-1)?.status === 'failed' && !all.at(-1)?.answer) p.library.deleteTurn(all.pop()!.id)
+    } else while (all.at(-1)?.status === 'failed') all.pop()
     // only full answers follow on: a stopped one may be cut mid-sentence
-    const done = all.filter((t) => t.status === 'done' && t.answer)
+    const done = (previous ? all.slice(0, all.indexOf(previous)) : all).filter((t) => t.status === 'done' && t.answer)
     const history = done.map((t) => ({ question: t.question, answer: t.answer }))
-    const turn: ConversationTurn = resume === undefined
-      ? { id: p.library.addTurn(cid, question, now(), p.waitsForModel()), question, answer: '', status: 'waiting', sources: [], scope: p.library.describe(chips) }
-      : all.find(t => t.id === resume)!
-    if (resume === undefined) all.push(turn)
+    let turn: ConversationTurn = { id: previous?.id ?? p.library.addTurn(cid, question, now(), p.waitsForModel()), question, answer: '', status: 'waiting', askBeta: beta, sources: [], scope: previous?.scope ?? p.library.describe(chips) }
+    if (previous) all[all.indexOf(previous)] = turn
+    else all.push(turn)
+    p.library.setTurnMode(turn.id, beta)
     const ac = new AbortController()
     running.set(cid, ac)
     p.sendList(list())
     push(cid)
 
     let timer: NodeJS.Timeout | undefined, last = 0, over = false
-    const flush = () => { timer = undefined; last = Date.now(); if (!over) push(cid) }
+    const flush = () => { if (timer) clearTimeout(timer); timer = undefined; last = Date.now(); if (!over) push(cid) }
     const later = () => {
       // a stopped job can still be finishing in the queue: the turn is settled, nothing more to show
       if (timer || over) return
       const wait = SEND_EVERY_MS - (Date.now() - last)
       if (wait <= 0) flush(); else timer = setTimeout(flush, wait)
     }
-    let written = '', completed: string | undefined
+    let written = '', completed: string | undefined, agentStarted: number | undefined
+    const settleActivity = () => {
+      if (!turn.steps) return
+      turn.steps = turn.steps.map((step, i) => ({ ...step,
+        ...(i === 0 && agentStarted !== undefined ? { runDurationMs: Math.max(0, now() - agentStarted) } : {}),
+        ...(step.call?.status === 'running' ? { call: { ...step.call, status: turn.status === 'failed' ? 'error' as const : 'cancelled' as const, durationMs: Math.max(0, now() - step.call.startedAt) } } : {}),
+      }))
+    }
     const job = single ? (async () => {
       for await (const text of askMeeting(p, single, question, history, {
         signal: ac.signal,
-        onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; later() },
+        onStart: () => { p.library.startTurn(turn.id); turn.status = 'answering'; turn.startedAt = now(); later() },
         onStep: (step) => { turn.step = step; later() },
-        onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.step = undefined; later() },
+        onRestart: () => { written = ''; completed = undefined; turn.answer = ''; turn.status = 'waiting'; turn.startedAt = undefined; turn.step = undefined; turn.steps = undefined; later() },
         onComplete: answer => { completed = answer },
       })) { written += text; turn.answer = withoutPreamble(written, { streaming: true }); later() }
     })() : p.queue.enqueue(async (stop) => {
       if (ac.signal.aborted) return
       const signal = AbortSignal.any([stop, ac.signal])
       p.library.startTurn(turn.id)
-      turn.status = 'answering'; turn.step = { kind: 'searching' }; later()
+      turn.status = 'answering'; turn.startedAt = now(); turn.step = { kind: 'searching' }; later()
       try {
+        if (agent) {
+          if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
+          const llm = await p.model.llm(signal)
+          if (!llm.agent) throw new Error('Agent model unavailable')
+          turn.steps = []; turn.step = { kind: 'thinking' }
+          agentStarted = turn.startedAt
+          later()
+          const got = await runAgent({
+            tools: createAskTools(p, { now: now(), scope, locale: p.locale?.() }),
+            model: { contextSize: llm.contextSize, count: llm.count, turn: llm.agent },
+            question, history, follow: followOn(done.at(-1)), now: now(), signal,
+            onRead: p.onAgentRead,
+            onStep: step => { if (!over) { turn.steps = recordAgentStep(turn.steps ?? [], step); flush() } },
+            onSources: sources => { turn.sources = sources; later() },
+            onReset: () => { written = ''; turn.answer = ''; later() },
+            onToken: text => { written += text; turn.answer = withoutPreamble(written, { streaming: true }); later() },
+          })
+          completed = got.answer
+          if (got.timedOut) ac.abort()
+          return
+        }
         const got = await retrieve(p, question, { now: now(), scope, context: done.at(-1)?.question, follow: followOn(done.at(-1)) })
         if (p.model.needsLoad?.()) { turn.step = { kind: 'loading' }; later() }
         const llm = await p.model.llm(signal)
@@ -186,7 +227,7 @@ export function hookConversations(p: Deps) {
         if (!signal.aborted) completed = answer
       } finally {
         // stopped by the queue alone (a recording needs the room): it starts over later, so what was written goes
-        if (stop.aborted && !ac.signal.aborted) { written = ''; completed = undefined; turn.answer = ''; turn.sources = []; turn.status = 'waiting'; turn.step = undefined; later() }
+        if (stop.aborted && !ac.signal.aborted) { written = ''; completed = undefined; turn.answer = ''; turn.sources = []; turn.status = 'waiting'; turn.startedAt = undefined; turn.step = undefined; turn.steps = undefined; later() }
       }
     }, 'chat')
     // a stop ends it at once, even while it still waits in the queue (the job then does nothing when its turn comes)
@@ -196,16 +237,30 @@ export function hookConversations(p: Deps) {
       try {
         await Promise.race([job, stopped])
         const answer = withoutPreamble((completed ?? written).trim())
-        turn.answer = single ? answer : tidyCitations(answer, turn.sources)
+        turn.answer = single ? answer : (beta ? tidyAgentCitations : tidyCitations)(answer, turn.sources)
+        if (ac.signal.aborted && previous?.answer) {
+          const index = all.indexOf(turn)
+          turn = { ...previous }; all[index] = turn
+        }
         turn.status = ac.signal.aborted ? 'stopped' : 'done'
         turn.step = undefined
+        if (!(ac.signal.aborted && previous?.answer)) settleActivity()
         const cited = new Set(citedIn(turn.answer))
-        p.library.setTurn(turn.id, turn.answer, turn.status === 'stopped', turn.sources.filter((s) => cited.has(s.n)))
+        p.library.setTurn(turn.id, turn.answer, turn.status === 'stopped', turn.sources.filter((s) => cited.has(s.n)), turn.steps, turn.askBeta)
       } catch (e) {
         console.error('answering a question across meetings failed', e)
-        turn.status = 'failed'
-        p.library.deleteTurn(turn.id)
+        if (!beta) { turn.status = 'failed'; p.library.deleteTurn(turn.id) }
+        else {
+          // A failed regeneration must not destroy the answer it was replacing.
+          const index = all.indexOf(turn)
+          turn = previous ? { ...previous } : { ...turn, answer: '', sources: [] }
+          all[index] = turn
+          turn.status = 'failed'; turn.step = undefined
+          if (!previous) settleActivity()
+          if (!previous?.answer) p.library.setTurn(turn.id, '', true, [], turn.steps, turn.askBeta)
+        }
       } finally {
+        delete turn.startedAt
         over = true
         if (timer) clearTimeout(timer)
         if (running.get(cid) === ac) running.delete(cid)
@@ -222,6 +277,12 @@ export function hookConversations(p: Deps) {
     list,
     view,
     ask: (id: string | null, raw: string, o: { scope?: string[] } = {}) => ask(id, raw, o),
+    regenerate(id: string, turnId: number) {
+      if (!p.betaEnabled?.()) throw new Error('Ask beta is off')
+      const turn = turns(id).find(t => t.id === turnId)
+      if (!turn) throw new Error('Turn not found')
+      return ask(id, turn.question, {}, turnId)
+    },
     context(id: string, chips: import('../../shared/askContext').ContextChip[]) {
       if (running.has(id)) throw new Error('Wait for the current answer before changing context')
       p.library.setContext(id, chips); push(id); p.sendList(list())
@@ -238,6 +299,7 @@ export function hookConversations(p: Deps) {
      */
     warm(id: string) {
       const c = p.library.conversation(id)
+      if (p.betaEnabled?.() && p.agentEnabled?.()) return
       if (!c || p.waitsForModel() || p.waitsForMeeting() || p.warmAllowed?.() === false) return
       const single = singleOf(attachContext(c.chips, c.draftChips))
       if (!single || p.store.meeting(single)?.transcriptionDeferred || now() - (warmed.get(single) ?? -Infinity) < WARM_AGAIN_MS) return

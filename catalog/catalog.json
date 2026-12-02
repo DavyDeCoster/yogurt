@@ -263,5 +263,14 @@
     "sha256": "b5ce9d77a3fc4b3b39ccb5643c36777911cc4eb46a66962eadfa3f5f60490d63",
     "bytes": 333590944,
     "dims": 512
+  },
+  "voices": {
+    "id": "titanet-large-en",
+    "name": "TitaNet Large",
+    "license": "CC-BY-4.0",
+    "attribution": "TitaNet Large by NVIDIA (https://huggingface.co/nvidia/speakerverification_en_titanet_large), licensed under CC BY 4.0. Yogurt downloads converted weights: the ONNX file nemo_en_titanet_large.onnx from the sherpa-onnx project (https://github.com/k2-fsa/sherpa-onnx), converted from NVIDIA's original.",
+    "url": "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/nemo_en_titanet_large.onnx",
+    "sha256": "d51abcf31717ef28162f26acb9d44dd4127c3d44c9b8624f699f3425daca8e77",
+    "bytes": 101405493
   }
 }

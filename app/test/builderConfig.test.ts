@@ -50,3 +50,19 @@ it("every system carries the speed check's clip: Windows and Linux time their sp
 it('platform packaging runs before signing through the shared afterPack hook', () => {
   expect(config).toMatch(/^afterPack: scripts\/after-pack\.cjs$/m)
 })
+
+it("sherpa-onnx's addon and libraries (telling speakers apart) are kept outside app.asar on every system, each with only its own build", () => {
+  const unpack = config.match(/^asarUnpack:\n((?:  .*\n)*)/m)?.[1] ?? ''
+  expect(unpack).toContain('"**/node_modules/sherpa-onnx-node/**"')
+  expect(unpack).toContain('"**/node_modules/sherpa-onnx-*/**"')
+  const block = (name: string) => config.match(new RegExp(`^${name}:\\n((?:  .*\\n|\\n)*)`, 'm'))?.[1] ?? ''
+  const dropped = (os: string) => block(os).match(/"!\*\*\/node_modules\/sherpa-onnx-\{([^}]+)\}\*\/\*\*"/)?.[1].split(',') ?? []
+  const keeps = { mac: 'darwin-arm64', win: 'win-x64', linux: 'linux-x64' }
+  for (const [os, own] of Object.entries(keeps)) {
+    expect(dropped(os).length).toBeGreaterThan(0)
+    // nothing dropped is a prefix of the build this system needs, and the loader package itself (sherpa-onnx-node) stays
+    for (const d of dropped(os)) { expect(own.startsWith(d)).toBe(false); expect('node'.startsWith(d)).toBe(false) }
+  }
+  // a Windows release signs the addon and its DLLs (Code Integrity blocks unsigned ones, #99)
+  expect(block('win')).toContain('signExts: [".dll", ".node"]')
+})

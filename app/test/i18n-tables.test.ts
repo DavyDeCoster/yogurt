@@ -318,3 +318,16 @@ it('translates both citation destinations in every locale', () => {
     if (id !== 'en') expect(load(id)[key]).not.toBe(key)
   }
 })
+
+it('translates each active Ask wording in every locale', () => {
+  for (const { id } of LOCALES) for (const key of ['Thinking…', 'Loading the model…', 'Writing the answer…', 'Stirring…', 'Swirling…', 'Culturing…', 'Churning…', 'Whisking…', 'Folding in…', 'Blending…', 'Straining…', 'Thickening…', 'Setting…', 'Chilling…', 'Spooning…', 'Layering…', 'Topping…', 'Smoothing…', 'Fermenting…', 'Summaries were shortened to fit.', 'There were no meetings from {from} to {to}.', 'These meetings do not have summaries yet.', 'There are too many meetings in this period. Try a shorter period.']) {
+    expect(keys).toContain(key)
+    expect(load(id)[key]).toBeTypeOf('string')
+    expect(load(id)[key]).not.toBe('')
+    if (id !== 'en') expect(load(id)[key]).not.toBe(key)
+  }
+})
+
+it('removes the retired Ask waiting words from every locale', () => {
+  for (const { id } of LOCALES) for (const key of ['Considering…', 'Working through it…']) expect(load(id)[key]).toBeUndefined()
+})

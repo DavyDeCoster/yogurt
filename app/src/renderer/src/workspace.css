@@ -136,7 +136,11 @@
 .recording-return-time { font-variant-numeric:tabular-nums;min-width:32px;text-align:center; }
 .workspace-recording-link:hover { filter:brightness(1.06);box-shadow:inset 0 1px 0 #FFFFFF40,0 2px 5px #00000033; }
 .workspace-recording-link:active { filter:brightness(.96);box-shadow:inset 0 1px 3px #00000033; }
-.workspace-recording-link[data-paused=true] { background:var(--accent-soft);border-color:color-mix(in srgb,var(--accent) 22%,transparent);color:var(--accent);box-shadow:var(--shadow-soft); }
+.recording-return-icon { width:15px;height:16px; }
+.swap.recording-return-icon>[data-on] { transform:none;filter:none;transition:none; }
+@media (prefers-reduced-motion:no-preference) {
+  .swap.recording-return-icon>[data-on] { transition:opacity var(--dur-micro) var(--ease-out); }
+}
 .workspace:dir(rtl) .workspace-toolbar[data-recording-return=true][data-note=true] { padding-left:185px; }
 .native-home { --agenda-size:270px;--agenda-track:var(--agenda-size);height:100%;padding-top:52px;display:grid;grid-template-columns:minmax(0,1fr) var(--agenda-track);min-height:0; }
 .native-home[data-agenda-open=false] { --agenda-track:0px; }
@@ -185,15 +189,18 @@
 .meeting-drag-preview { position:fixed;inset-block-start:0;inset-inline-start:0;display:flex;align-items:center;gap:9px;width:max-content;max-width:280px;padding:8px 11px;border:1px solid var(--line);border-radius:10px;background:var(--float);color:var(--ink);box-shadow:var(--shadow);pointer-events:none; }
 .meeting-drag-preview strong { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px;line-height:19px;font-weight:500; }
 .meeting-live { display:flex;align-items:center;gap:4px;color:var(--accent); }
+.meeting-live-label { display:grid;text-align:start; }
+.meeting-live-label>span { grid-area:1/1; }
+.meeting-live-label>[aria-hidden=true] { visibility:hidden; }
 .meeting-delete { opacity:.6; }
 .meeting-delete svg { width:13px;height:13px; }
 .native-meeting-row:hover .meeting-delete,.native-meeting-row:has([data-focus-ring]) .meeting-delete,.meeting-delete:focus { opacity:1; }
 .meeting-delete:hover { color:var(--danger); }
-/* Opacity only: sliding text a couple of pixels re-rasterizes the glyphs, which reads as a jitter. The time leaves quickly and the button arrives just after, so the two never sit on top of each other. */
-.row-swap-meta { grid-column:2;transition:opacity var(--dur-micro) var(--ease-out) 40ms; }
+/* Both directions share one opacity fade, with no delay or movement of the text. */
+.row-swap-meta { grid-column:2;transition:opacity var(--dur-micro) var(--ease-out); }
 .row-swap-actions { grid-area:1 / 2;justify-self:end;z-index:1;opacity:0;pointer-events:none;transition:opacity var(--dur-micro) var(--ease-out); }
 .row-swap:is(:hover,[data-focus-ring],:has([data-focus-ring],.row-swap-actions:focus-within),[data-menu-open=true],:has(>.row-swap-actions[aria-expanded=true])) .row-swap-meta { opacity:0;pointer-events:none;transition-delay:0ms; }
-.row-swap:is(:hover,[data-focus-ring],:has([data-focus-ring],.row-swap-actions:focus-within),[data-menu-open=true],:has(>.row-swap-actions[aria-expanded=true])) .row-swap-actions { opacity:1;pointer-events:auto;transition:opacity var(--dur-micro) var(--ease-out) 50ms; }
+.row-swap:is(:hover,[data-focus-ring],:has([data-focus-ring],.row-swap-actions:focus-within),[data-menu-open=true],:has(>.row-swap-actions[aria-expanded=true])) .row-swap-actions { opacity:1;pointer-events:auto;transition:opacity var(--dur-micro) var(--ease-out); }
 /* Pointer focus is inert; keyboard focus belongs to the whole row, inside its clipped boundary. */
 :is(.native-meeting-row,.ask-history-row,.agenda-event):is([data-focus-ring],:has([data-focus-ring])) { outline:2px solid var(--focus);outline-offset:-2px; }
 .native-meeting-row .native-meeting-link:is(:focus-visible,[data-focus-ring]),.ask-history-row>.ask-history-link:is(:focus-visible,[data-focus-ring]),.agenda-event .agenda-title:is(:focus-visible,[data-focus-ring]) { outline:none; }
@@ -232,10 +239,12 @@
 .agenda-week { display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:1px;padding:18px 0 20px;border-bottom:1px solid var(--line);margin-bottom:23px; }
 .agenda-week button { display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0; }
 .agenda-week span { font-size:10px;line-height:14px;color:var(--muted); }
-.agenda-week b { display:grid;place-items:center;font-size:11px;font-weight:500;width:26px;height:26px;border-radius:6px;border:1px solid transparent; }
-.agenda-week button:not([aria-pressed=true]):not([aria-current=date]):hover b { background:var(--accent-soft); }
-.agenda-week [aria-current=date] b { color:var(--accent);border-color:var(--accent); }
-.agenda-week [aria-pressed=true] b { color:var(--ink);background:var(--control-hover); }
+.agenda-week b { position:relative;isolation:isolate;display:grid;place-items:center;font-size:11px;font-weight:500;width:26px;height:26px;border-radius:6px; }
+/* Selection sits outside the hover box; overlapping neutral layers brighten only their shared area. */
+.agenda-week b::before,.agenda-week b::after { content:"";position:absolute;inset:0;z-index:-1;border-radius:inherit;pointer-events:none; }
+.agenda-week button[aria-pressed=true]:not([aria-current=date]) b::before { inset:-2.5px;border-radius:8px;background:var(--row-hover); }
+.agenda-week button:enabled:not([aria-current=date]):hover b::after { background:var(--row-hover); }
+.agenda-week button[aria-current=date] b { color:var(--primary-ink);background:var(--primary); }
 .agenda-day { display:flex;align-items:baseline;gap:9px;margin-bottom:0; }
 .agenda-day h3 { font-size:13px;font-weight:600; }
 .agenda-day>span { font-size:11px;color:var(--muted); }
@@ -707,3 +716,34 @@
   .corner-mark { forced-color-adjust:none;background:CanvasText; }
   .corner-badge,.corner-row-dot { forced-color-adjust:none;background:Highlight; }
 }
+
+/* Relative offset preserves normal inline wrapping; inline text boxes do not accept transforms. */
+.answer-word { display:inline;position:relative;animation:answer-word-in 250ms cubic-bezier(.22,1,.36,1) both; }
+pre.answer-word { display:block; }
+.answer-enter { animation:answer-block-in 220ms cubic-bezier(.22,1,.36,1) 250ms both; }
+@keyframes answer-word-in { from { opacity:0;filter:blur(4px);top:4px; } to { opacity:1;filter:blur(0);top:0; } }
+@keyframes answer-block-in { from { opacity:0; } to { opacity:1; } }
+@media (prefers-reduced-motion:reduce) { .answer-word,.answer-enter { animation:none;filter:none;top:0; } }
+
+.agent-activity { color:var(--muted);font-size:12px;line-height:1.5; }
+.agent-activity summary { display:flex;align-items:center;gap:6px;min-height:28px;padding-block:4px;cursor:pointer;list-style:none; }
+.agent-activity summary::-webkit-details-marker { display:none; }
+.agent-activity summary:focus-visible,.agent-meeting:focus-visible { outline:2px solid var(--focus);outline-offset:2px;border-radius:4px; }
+.agent-activity summary>span:not(.agent-duration) { min-width:0;overflow-wrap:anywhere; }
+.agent-activity summary>svg { flex:none; }
+.agent-activity details[open]>summary>.agent-chevron { transform:rotate(90deg); }
+.agent-timeline>ol { list-style:none;margin:4px 0 8px 6px;padding-inline-start:14px;border-inline-start:1px solid var(--line); }
+.agent-timeline>ol>li+li { margin-block-start:4px; }
+.agent-call-result { padding:4px 0 8px 20px; }
+.agent-call-result p { margin:0 0 6px;overflow-wrap:anywhere; }
+.agent-duration { margin-inline-start:auto;flex:none;font-size:12px;min-width:6ch;text-align:end;white-space:nowrap;font-variant-numeric:tabular-nums; }
+.agent-call[data-state=error]>summary { color:var(--danger); }
+.agent-query { color:var(--ink);white-space:pre-wrap; }
+.agent-meetings { display:flex;flex-wrap:wrap;gap:6px; }
+.agent-meeting { display:inline-flex;align-items:center;gap:6px;min-height:28px;max-width:100%;padding:4px 7px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink);text-align:start; }
+.agent-meeting>svg { flex:none; }
+.agent-meeting>span { min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
+.agent-meeting>time { flex:none;color:var(--muted);font-size:11px;white-space:nowrap; }
+@media (hover:hover) { .agent-meeting:hover { background:var(--row-hover); } }
+
+.agent-activity summary>.agent-query-chip { max-width:180px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;padding:1px 5px;border-radius:4px;background:var(--card);color:var(--ink); }

@@ -175,3 +175,33 @@ describe('stopped because the call ended', () => {
     expect(w.view(6000)?.callEnded).toBeUndefined()
   })
 })
+
+describe('a notice about the transcript', () => {
+  // #217: "Live transcription paused" held the recorder open over other windows for the rest of a 2 h meeting
+  it.each(['live-paused', 'transcribe-failed', 'no-speech-model', 'falling-behind'] as const)('%s opens the recorder to say so, then lets it close; hovering still shows it', (code) => {
+    const w = new WidgetModel('win32')
+    w.start(m)
+    w.warn(code, 5000)
+    expect(w.view(5000)?.note).toMatchObject({ tone: 'hint' })
+    expect(w.view(5000)?.note?.passed).toBeUndefined()
+    expect(w.view(5000 + 7999)?.note?.passed).toBeUndefined()
+    const later = w.view(5000 + 8000)?.note
+    expect(later?.passed).toBe(true)
+    expect(later?.text).toBe(w.view(5000)?.note?.text)
+  })
+  it('a warning the person can act on stays up until it is fixed', () => {
+    const w = new WidgetModel('win32')
+    w.start(m)
+    w.warn('no-mic', 5000)
+    expect(w.view(5000 + 3_600_000)?.note?.passed).toBeUndefined()
+  })
+  it('the same notice again does not open the recorder again; a pause after another notice does', () => {
+    const w = new WidgetModel('win32')
+    w.start(m)
+    w.warn('falling-behind', 5000)
+    w.warn('falling-behind', 60_000)
+    expect(w.view(60_000)?.note?.passed).toBe(true)
+    w.warn('live-paused', 70_000)
+    expect(w.view(70_000)?.note?.passed).toBeUndefined()
+  })
+})

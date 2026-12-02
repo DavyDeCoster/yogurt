@@ -85,12 +85,12 @@ describe('recorder row width', () => {
 
 describe('recorder geometry', () => {
   const area = { x: -1200, y: -100, width: 1200, height: 900 }
-  it.each([-1200, -200])('keeps the card and its shared edge fixed through mute, timer growth and unmute at x=%s', x => {
-    const initial = widgetLayout({ x, y: 0, width: 75, height: 42 }, area)
+  it.each([-1200, -200])('keeps the card and its shared edge fixed through mute, row growth and unmute at x=%s', x => {
+    const initial = widgetLayout({ x, y: 0, width: 79, height: 42 }, area)
     const left = x === area.x
     const edge = left ? initial.pill.x : initial.pill.x + initial.pill.width
     let frame = initial
-    for (const width of [124, 75, 82, 131, 82, 75]) {
+    for (const width of [128, 79, 109, 158, 109, 79]) {
       const pill = widgetSizedPill(frame, width + 0.2)
       expect(pill).toEqual({ ...initial.pill, width, x: left ? edge : edge - width })
       frame = { ...frame, pill }

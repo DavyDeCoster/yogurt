@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { asrKillSwitch, engineFor, garbageSignal, garbageWatch, GARBAGE_CHUNKS, judgeable, shortAndUnsure, PARAKEET_LANGUAGES, PARAKEET_MAX_PASS_S, parakeetCovers, parakeetPasses, parakeetSegments, type ParakeetToken } from '../src/main/asr/parakeet'
+import { asrKillSwitch, engineFor, garbageSignal, garbageWatch, GARBAGE_CHUNKS, judgeable, shortAndUnsure, PARAKEET_LANGUAGES, PARAKEET_MAX_PASS_S, parakeetCovers, needsWhisper, parakeetPasses, parakeetSegments, type ParakeetToken } from '../src/main/asr/parakeet'
 import { wholeSegments } from '../src/main/asr/transcribe'
 import { chunker, type Chunk } from '../src/main/asr/chunker'
 
@@ -167,5 +167,15 @@ describe('how much audio Parakeet gets at once', () => {
     cut.flush()
     expect(chunks.length).toBeGreaterThanOrEqual(4)
     for (const c of chunks) expect(c.samples.length / 16000).toBeLessThanOrEqual(PARAKEET_MAX_PASS_S)
+  })
+})
+
+describe('the bigger whisper next to Parakeet', () => {
+  it('is wanted for a language picked that Parakeet does not cover, and for Multi-language on a computer in one', () => {
+    expect(needsWhisper('en', 'ja-JP')).toBe(false)
+    expect(needsWhisper('es', 'ja-JP')).toBe(false)
+    expect(needsWhisper('ja', 'en-US')).toBe(true)
+    expect(needsWhisper('multi', 'en-US')).toBe(false)
+    expect(needsWhisper('multi', 'ja-JP')).toBe(true)
   })
 })

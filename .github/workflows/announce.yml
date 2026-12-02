@@ -1,0 +1,61 @@
+# Posts a release in Discord's #announcements: a title, a few sentences on what is new, and a link to read more.
+# Run by hand or by the release routine, once the notes are written:
+#   gh workflow run announce.yml -f tag=v0.3.101 -f title="…" -f text="…"
+# Without a title and text it uses the release notes: the first point as the title, the rest below it.
+# It is its own step, not part of release.yml, because the notes are written after the release is published, and
+# not every release is worth an announcement. No download link: installed copies update themselves.
+# The channel's webhook address is the DISCORD_ANNOUNCEMENTS_WEBHOOK secret; without it this does nothing.
+name: Announce
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: The release to announce, e.g. v0.3.101
+        type: string
+        required: true
+      title:
+        description: What is new, in a few words (empty = the first point of the release notes)
+        type: string
+        default: ''
+      text:
+        description: A few sentences about it (empty = the rest of the release notes)
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  discord:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post it
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          WEBHOOK: ${{ secrets.DISCORD_ANNOUNCEMENTS_WEBHOOK }}
+          TAG: ${{ inputs.tag }}
+          TITLE: ${{ inputs.title }}
+          TEXT: ${{ inputs.text }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then echo "::notice::No DISCORD_ANNOUNCEMENTS_WEBHOOK secret: nothing posted"; exit 0; fi
+          version="${TAG#v}"
+          # the notes, without the changelog link GitHub adds
+          notes=$(gh release view "$TAG" -R "$GITHUB_REPOSITORY" --json body --jq .body | grep -v '^\*\*Full Changelog\*\*' | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}')
+          if [ -z "$TITLE" ]; then
+            if [ -z "$notes" ]; then echo "::error::$TAG has no notes yet, and no title was given"; exit 1; fi
+            # the first sentence of the first point, without its dash and full stop; the other points go below it
+            TITLE=$(printf '%s\n' "$notes" | head -n 1 | sed -E -e 's/^[-*] *//' -e 's/\. .*$//' -e 's/\.$//')
+            [ -n "$TEXT" ] || TEXT=$(printf '%s\n' "$notes" | tail -n +2)
+          fi
+          # the release's own page on the site, once the site has it (it is rebuilt at each release); GitHub's until then
+          link="https://github.com/$GITHUB_REPOSITORY/releases/tag/$TAG"
+          for i in $(seq 1 12); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "https://yogurt.so/updates/$version" || true)
+            if [ "$code" = "308" ] || [ "$code" = "200" ]; then link="https://yogurt.so/updates/$version"; break; fi
+            sleep 15
+          done
+          # Discord: 256 characters for a title, 4,096 for the text; nobody is pinged by an @name
+          jq -n --arg title "$TITLE" --arg text "$TEXT" --arg link "$link" --arg version "$version" \
+            '{embeds: [{title: $title[0:256], description: (($text | if . == "" then "" else . + "\n\n" end) + "[Read more](\($link))")[0:4096], url: $link, color: 7094756, footer: {text: "Yogurt \($version)"}}], allowed_mentions: {parse: []}}' \
+            | curl -sS --fail-with-body -H 'Content-Type: application/json' -d @- "$WEBHOOK"

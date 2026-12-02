@@ -1,6 +1,8 @@
+import { ModelsSettings } from '../components/ModelsSettings'
 import type { SettingsSection } from '../../../shared/routes'
 import { TRASH_DAYS } from '../../../shared/trash'
 import { sectionFor, sections } from '../settingsSections'
+import { BETA_FEATURES } from '../../../shared/beta'
 import { ImportSettings } from '../components/GranolaImport'
 import { AboutYogurt } from '../components/AboutYogurt'
 import { retryToast, toasts } from '../components/TrashToast'
@@ -19,11 +21,12 @@ import { SpokenSetting } from '../components/SpokenSetting'
 import { rememberedScroll, useScrollMemory } from '../useScrollMemory'
 import { MicMenu } from '../components/MicMenu'
 import { SettingsToggle } from '../components/SettingsToggle'
+import { VoiceModelStatus } from '../components/VoiceModelStatus'
 import { CalendarSettings } from '../components/CalendarSettings'
 import { PhoneSettings } from '../components/PhoneSettings'
 import { supportedKinds } from '../../../shared/platform'
 import { Swap, SwapText } from '../components/Swap'
-import { earlierStep, type Earlier } from '../autoExportProgress'
+import { earlierStep, savingText, type Earlier } from '../autoExportProgress'
 
 export function NextMeetingSetting({ visible, on, onChange }: { visible: boolean; on: boolean; onChange(on: boolean): void | Promise<void> }) {
   if (!visible) return null
@@ -173,7 +176,7 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
   const heading = useRef<HTMLHeadingElement>(null)
   const previousPage = useRef(focus)
   useEffect(() => {
-    if (previousPage.current !== focus && focus !== 'recordings' && focus !== 'calendar') heading.current?.focus({ preventScroll: true })
+    if (previousPage.current !== focus && focus !== 'recordings' && focus !== 'calendar' && focus !== 'import') heading.current?.focus({ preventScroll: true })
     previousPage.current = focus
   }, [focus])
 
@@ -394,10 +397,36 @@ export function Settings({ revision = 0, indexing = false, focus, shortcuts }: {
               setPrefs(p => p && { ...p, keepRecordings: on })
             }} />
           </LoadingContent></div>
+          <ModelsSettings />
           <ImportSettings reveal={focus === 'import' && storageReady && !!perms} />
           <Backup onImported={() => { void window.yogurt.settings.get().then(setPrefs) }} />
           <p className="settings-privacy">{t("Meetings you remove stay in the Trash for {count} days, then they're deleted for good.", { count: TRASH_DAYS })}</p>
           <p className="settings-privacy"><Lock size={12} aria-hidden="true" />{t('Yogurt stores your meetings, notes and audio on this computer.')}</p>
+        </>)}
+        {page('beta', () => <>
+          <p data-testid="settings-beta-intro" className="settings-description settings-beta-intro">{t('Try things we’re still working on. They may change or have rough edges.')}</p>
+          <div className="settings-group"><LoadingContent pending={!prefs} testId="settings-loading">
+            {BETA_FEATURES.map(({ key, title, description }) => {
+              const on = !!prefs?.beta?.[key]
+              return (
+                <div key={key} className="settings-row" data-testid={`settings-beta-${key}`}>
+                  <div className="settings-row-copy">
+                    <label htmlFor={`beta-${key}`} className="settings-label">{t(title)}</label>
+                    <p id={`beta-${key}-description`} className="settings-description">{t(description)}</p>
+                    {key === 'tellSpeakersApart' && on && <VoiceModelStatus />}
+                  </div>
+                  <SettingsToggle id={`beta-${key}`} data-testid={`settings-beta-${key}-toggle`} role="switch" aria-checked={on} aria-describedby={`beta-${key}-description`}
+                    disabled={!prefs} className="settings-toggle" onClick={() => {
+                      if (!prefs) return
+                      return general.save(async () => {
+                        await window.yogurt.settings.setBeta(key, !on)
+                        setPrefs(p => p && { ...p, beta: { ...p.beta, [key]: !on } })
+                      }, `beta-${key}-retry`)
+                    }}><span className="settings-toggle-knob" /></SettingsToggle>
+                </div>
+              )
+            })}
+          </LoadingContent></div>
         </>)}
       </div>
     </main>
@@ -427,7 +456,7 @@ function NotesModel({ reveal = false }: { reveal?: boolean }) {
     } catch { setFailed(true) }
     finally { setBusy(false) }
   }
-  return <div ref={row} className={`settings-row${reveal ? ' settings-reveal' : ''}`} data-testid="settings-notes-model">
+  return <div ref={row} className="settings-row" data-testid="settings-notes-model">
     <div className="settings-row-copy">
       <p className="settings-label">{t('Better notes model')}</p>
       <p className="settings-description">{setup.notesRestoreFraction !== undefined
@@ -583,6 +612,7 @@ function AutoExport() {
     setEarlier((s) => earlierStep(s, { finished: save && !r.failed }))
   }
   const label = t('Save a copy of each meeting to a folder')
+  const audioLabel = t('Save audio recordings')
   return (
     <LoadingContent pending={!s} testId="auto-export-loading"><div data-testid="auto-export" className="settings-group mt-3">
       <div className="settings-row">
@@ -593,24 +623,36 @@ function AutoExport() {
         <SettingsToggle data-testid="auto-export-toggle" role="switch" aria-checked={!!s?.on} aria-label={label} aria-describedby="auto-export-description" disabled={!s || busy}
           onClick={() => { if (s) return act(() => window.yogurt.autoExport.set(!s.on)) }} className="settings-toggle"><span className="settings-toggle-knob" /></SettingsToggle>
       </div>
-      {s?.on && s.folder && <div data-testid="auto-export-folder-row" className="settings-row">
+      {s?.on && s.folder && <div data-testid="auto-export-folder-row" className="settings-row settings-row-inline">
         <span className="settings-permission-icon"><Folder size={17} aria-hidden="true" /></span>
-        <div className="settings-row-copy" aria-live="polite">
-          <p data-testid="auto-export-folder" dir="ltr" title={s.folder} className="settings-label truncate text-start">{s.folder}</p>
-          <button data-testid="auto-export-open" onClick={() => void window.yogurt.autoExport.open()} className="ghost-btn">{t('Open folder')}</button>
+        <div className="settings-row-copy">
+          {/* cut at the start, so the folder's own name always shows */}
+          <p data-testid="auto-export-folder" title={s.folder} className="settings-label settings-path"><bdi dir="ltr">{s.folder}</bdi></p>
           {s.failed && <p data-testid="auto-export-failed" role="alert" className="settings-description text-danger">{t("Couldn't save to this folder. Choose another.")}</p>}
-          {s.offerEarlier && !s.failed && <p data-testid="auto-export-earlier" className="settings-backup-status text-ink">
-            {t('Also save your earlier meetings?')}
-            <button data-testid="auto-export-earlier-save" onClick={() => void answer(true)} className="ghost-btn">{t('Save them')}</button>
-            <button data-testid="auto-export-earlier-skip" onClick={() => void answer(false)} className="ghost-btn">{t('Not now')}</button>
-          </p>}
-          {earlier && !s.failed && <p data-testid="auto-export-earlier-status" className="settings-backup-status text-ink">
-            {earlier === 'done'
-              ? <span className="flex items-center gap-1.5"><Check size={14} aria-hidden="true" className="text-muted" />{t('Earlier meetings saved.')}</span>
-              : t('Saving {done} of {total}…', { done: earlier.done, total: earlier.total || '…' })}
-          </p>}
         </div>
-        <button data-testid="auto-export-change" disabled={busy} onClick={() => void act(() => window.yogurt.autoExport.choose())} className="workspace-button settings-action">{t('Change')}</button>
+        <div className="settings-row-actions">
+          <button data-testid="auto-export-open" onClick={() => void window.yogurt.autoExport.open()} className="workspace-button settings-action">{t('Open folder')}</button>
+          <button data-testid="auto-export-change" disabled={busy} onClick={() => void act(() => window.yogurt.autoExport.choose())} className="workspace-button settings-action">{t('Change')}</button>
+        </div>
+      </div>}
+      {s?.on && s.folder && <div data-testid="auto-export-audio-row" className="settings-row">
+        <div className="settings-row-copy">
+          <p className="settings-label">{audioLabel}</p>
+        </div>
+        <SettingsToggle data-testid="auto-export-audio-toggle" role="switch" aria-checked={s.audio} aria-label={audioLabel} disabled={busy}
+          onClick={() => act(() => window.yogurt.autoExport.audio(!s.audio))} className="settings-toggle"><span className="settings-toggle-knob" /></SettingsToggle>
+      </div>}
+      {s?.on && s.folder && !s.failed && s.offerEarlier && <div data-testid="auto-export-earlier" className="settings-row settings-row-inline">
+        <div className="settings-row-copy"><p className="settings-label">{t('Save earlier meetings')}</p></div>
+        <div className="settings-row-actions">
+          <button data-testid="auto-export-earlier-skip" onClick={() => void answer(false)} className="ghost-btn settings-action">{t('Not now')}</button>
+          <button data-testid="auto-export-earlier-save" onClick={() => void answer(true)} className="workspace-button settings-action primary">{t('Save')}</button>
+        </div>
+      </div>}
+      {s?.on && s.folder && !s.failed && !s.offerEarlier && earlier && <div className="settings-row settings-row-inline">
+        <p data-testid="auto-export-earlier-status" role="status" className="settings-description settings-row-status">
+          {earlier === 'done' ? <><Check size={14} aria-hidden="true" />{t('Earlier meetings saved.')}</> : savingText(earlier)}
+        </p>
       </div>}
     </div></LoadingContent>
   )
@@ -736,7 +778,7 @@ export function RecordingSetting({ on, disabled, onChange, reveal = false }: { o
     row.current?.scrollIntoView({ block: 'center', behavior: 'instant' })
     row.current?.querySelector<HTMLButtonElement>('[role="switch"]')?.focus({ preventScroll: true })
   }, [reveal, disabled])
-  return <div ref={row} data-testid="recording-setting" className={`settings-row${reveal && !disabled ? ' settings-reveal' : ''}`}>
+  return <div ref={row} data-testid="recording-setting" className="settings-row">
     <div className="settings-row-copy">
       <p className="settings-label">{t('Keep audio recordings after meetings')}</p>
       <p className="settings-description">{t("When off, new meetings' audio is deleted once the summary is saved.")}</p>

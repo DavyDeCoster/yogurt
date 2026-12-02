@@ -1,0 +1,21 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "yogurt",
+  "version": "0.1.0",
+  "description": "Search and read the meeting notes and transcripts in Yogurt, the free meeting notes app that runs on your own computer.",
+  "author": {
+    "name": "Frigade",
+    "url": "https://yogurt.so"
+  },
+  "homepage": "https://yogurt.so",
+  "repository": "https://github.com/FrigadeHQ/yogurt",
+  "license": "MIT",
+  "keywords": ["yogurt", "meeting-notes", "transcripts", "local", "mcp"],
+  "extensions": {
+    "com.nousresearch.hermes": {
+      "servers": {
+        "yogurt": { "trust": "untrusted" }
+      }
+    }
+  }
+}

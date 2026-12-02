@@ -86,7 +86,7 @@ describe('floating recorder placement', () => {
     expect(win.options.width).toBeGreaterThanOrEqual(340)
     expect(win.options.height).toBeGreaterThanOrEqual(446)
     expect(win.setIgnoreMouseEvents).toHaveBeenCalledWith(true, { forward: true })
-    expect(widget.snapshot().bounds).toMatchObject({ width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toMatchObject({ width: 79, height: 42 })
   })
   it('uses a tool window on Windows without taking focus', async () => {
     const { createWidget } = await import('../src/main/widget')
@@ -147,7 +147,7 @@ describe('floating recorder placement', () => {
     expect(chosen).toEqual({ ...before, x: before.x - 100, y: before.y + 10 })
     expect(win.getBounds()).toEqual({ ...frame, x: frame.x - 100, y: frame.y + 10 })
     send('widget:size', 118, 42)
-    expect(widget.snapshot().bounds).toEqual({ ...chosen, x: chosen.x + 9, width: 118 })
+    expect(widget.snapshot().bounds).toEqual({ ...chosen, x: chosen.x + chosen.width - 118, width: 118 })
     const resized = widget.snapshot().bounds
     state.stop!({ id: 'meeting' })
     state.start!({ id: 'next', title: 'Next meeting', startedAt: 1 })
@@ -192,24 +192,24 @@ describe('floating recorder placement', () => {
       if (height > 42) {
         send('widget:size', 134, 42)
         expect(win.getBounds()).toEqual(dropped)
-        expect(widget.snapshot().bounds).toEqual({ ...before, ...previous, x: previous.x - 7, width: 134 })
+        expect(widget.snapshot().bounds).toEqual({ ...before, ...previous, x: previous.x + before.width - 134, width: 134 })
       }
       else expect(win.getBounds()).toEqual(widgetLayout({ ...before, ...previous }, area).bounds)
       expect(state.windows).toHaveLength(1)
     } finally { area.y = 0; area.height = 800 }
   })
-  it('defers timer sizing while pressed and keeps the right edge fixed afterward', () => {
+  it('defers row sizing while pressed and keeps the right edge fixed afterward', () => {
     const before = widget.snapshot().bounds!
     send('widget:pressed', true); send('widget:size', 134, 42)
     expect(widget.snapshot().bounds).toEqual(before)
     send('widget:pressed', false); send('widget:size', 134, 42)
-    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x - 7, width: 134 })
+    expect(widget.snapshot().bounds).toEqual({ ...before, x: before.x + before.width - 134, width: 134 })
   })
   it('accepts the new compact width even when the last reported surface was expanded', () => {
     const native = win.getBounds(), initial = widget.snapshot().bounds!
     const right = initial.x + initial.width
     send('widget:surface', { x: 8, y: 8, width: 340, height: 390, radius: 16 })
-    for (const width of [75, 124, 75]) {
+    for (const width of [79, 128, 79]) {
       send('widget:size', width, 42)
       expect(widget.snapshot().bounds).toEqual({ ...initial, width, x: right - width })
       expect(win.getBounds()).toEqual(native)
@@ -229,7 +229,7 @@ describe('floating recorder placement', () => {
     intent.release(300, true)
     expect(intent.open).toBe(true)
     expect(widgetExpanded(latest(), false)).toMatchObject({ width: 340, height: 390 })
-    // Finish closing, with an unchanged timer width, then use the same target on reopen.
+    // Finish closing, with an unchanged row width, then use the same target on reopen.
     intent.leave(1000); expect(intent.tick(1480)).toBe(false)
     send('widget:surface', { ...latest().pill, radius: 10 })
     send('widget:size', frame.pill.width, 42)
@@ -250,11 +250,11 @@ describe('floating recorder placement', () => {
   })
   it('turns inward at both screen edges without changing the pill anchor', () => {
     send('widget:drag', 9999, 9999); send('widget:drag-end')
-    expect(widget.snapshot().bounds).toEqual({ x: 1073, y: 758, width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toEqual({ x: 1121, y: 758, width: 79, height: 42 })
     expect(win.getBounds().x + win.getBounds().width).toBe(1200)
     expect(win.getBounds().y + win.getBounds().height).toBe(800)
     send('widget:drag', -9999, -9999); send('widget:drag-end')
-    expect(widget.snapshot().bounds).toEqual({ x: -1000, y: -200, width: 127, height: 42 })
+    expect(widget.snapshot().bounds).toEqual({ x: -1000, y: -200, width: 79, height: 42 })
     expect(win.getBounds()).toMatchObject({ x: -1000, y: -200 })
   })
   it('refits after display changes and removes its display listeners on stop', () => {
@@ -422,7 +422,7 @@ describe('hidden, the recorder does no work (the audit: its 4/s clock and meter 
     const w = createWidget({ open, stop: vi.fn(), foreground: () => front, platform: 'darwin' })
     state.start!({ id: 'meeting3', title: 'Review', startedAt: 0 })
     const win3 = state.windows.at(-1)
-    send('widget:size', 127, 42)
+    send('widget:size', 79, 42)
     w.visibilityChanged()
     expect(win3.webContents.setBackgroundThrottling).toHaveBeenLastCalledWith(true)
     front = false

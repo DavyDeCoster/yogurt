@@ -1,18 +1,21 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { Gemma4ChatWrapper, type LlamaChatSessionOptions } from 'node-llama-cpp'
+import { Gemma4ChatWrapper, HarmonyChatWrapper, type LlamaChatSessionOptions, type GgufMetadataGeneral } from 'node-llama-cpp'
+import { GemmaTools } from '../src/engine/gemmaTools'
+import { askTools } from '../src/main/library/agentTools'
+import type { AgentRequest } from '../src/main/library/agent'
 import { createLlm } from '../src/engine/llm'
 
-const fake = vi.hoisted(() => ({ architecture: 'gemma4', sessions: [] as unknown[], loads: [] as unknown[], llamas: [] as unknown[], disposed: 0, contextFails: 0, loadFails: 0, contextError: undefined as (() => Error) | undefined, warmFails: 0, embedFails: 0, embedReadFails: 0, vram: { total: 0, unifiedSize: 0 }, caps: [] as unknown[] }))
+const fake = vi.hoisted(() => ({ architecture: 'gemma4', general: {} as Partial<GgufMetadataGeneral>, agentText: 'Answer', agentWrappers: [] as import('node-llama-cpp').ChatWrapper[], agentOptions: [] as any[], agentHistories: [] as unknown[], sessions: [] as unknown[], loads: [] as unknown[], llamas: [] as unknown[], disposed: 0, contextFails: 0, loadFails: 0, contextError: undefined as (() => Error) | undefined, warmFails: 0, embedFails: 0, embedReadFails: 0, vram: { total: 0, unifiedSize: 0 }, caps: [] as unknown[] }))
 vi.mock('node-llama-cpp', async (original) => {
   const actual = await original<typeof import('node-llama-cpp')>()
-  const sequence = { contextTokens: [], tokenMeter: { usedInputTokens: 0 }, evaluateWithoutGeneratingNewTokens: async () => { if (fake.warmFails > 0) { fake.warmFails--; throw new Error('vk::Device::allocateMemory: ErrorOutOfDeviceMemory') } } }
+  const sequence = { contextTokens: [], tokenMeter: { usedInputTokens: 0, usedOutputTokens: 0 }, evaluateWithoutGeneratingNewTokens: async () => { if (fake.warmFails > 0) { fake.warmFails--; throw new Error('vk::Device::allocateMemory: ErrorOutOfDeviceMemory') } } }
   return {
     ...actual,
     getLlama: async (opts?: { gpu?: false }) => (fake.llamas.push(opts), { gpu: opts?.gpu === false ? false : 'vulkan', getVramState: async () => ({ ...fake.vram, free: fake.vram.total, used: 0 }), setVramCap: async (b: number) => { fake.caps.push(b) }, getGpuDeviceNames: async () => [], loadModel: async (o: { gpuLayers?: unknown }) => {
       fake.loads.push(o.gpuLayers)
       if (fake.loadFails > 0 && o.gpuLayers !== 0) { fake.loadFails--; throw new Error('Failed to load model') }
       return {
-        fileInfo: { metadata: { general: { architecture: fake.architecture } } }, gpuLayers: o.gpuLayers === 0 || opts?.gpu === false ? 0 : 20,
+        fileInfo: { metadata: { general: { ...fake.general, architecture: fake.architecture } } }, gpuLayers: o.gpuLayers === 0 || opts?.gpu === false ? 0 : 20,
         tokenize: () => [], dispose: async () => { fake.disposed++ }, trainContextSize: 2048,
         createEmbeddingContext: async () => {
           if (fake.embedFails > 0 && opts?.gpu !== false) { fake.embedFails--; throw new actual.InsufficientMemoryError('A context size of 2048 is too large for the available VRAM (VRAM cap is set)') }
@@ -24,6 +27,18 @@ vi.mock('node-llama-cpp', async (original) => {
         },
       }
     } }),
+    LlamaChat: class {
+      chatWrapper: import('node-llama-cpp').ChatWrapper
+      constructor(options: LlamaChatSessionOptions) { fake.sessions.push(options); this.chatWrapper = typeof options.chatWrapper === 'object' ? options.chatWrapper : new actual.HarmonyChatWrapper() }
+      async generateResponse(history: AgentRequest['history'], options: any) {
+        fake.agentWrappers.push(this.chatWrapper); fake.agentOptions.push(options); fake.agentHistories.push(history)
+        this.chatWrapper.generateContextState({ chatHistory: history, availableFunctions: options.functions })
+        sequence.tokenMeter.usedInputTokens += 7; sequence.tokenMeter.usedOutputTokens += 3
+        for (const chunk of fake.agentText.match(/.{1,3}/gs) ?? []) options.onTextChunk(chunk)
+        return { response: fake.agentText, metadata: { stopReason: options.abortOnNonText ? 'eogToken' : 'functionCalls' }, lastEvaluation: { cleanHistory: history }, functionCalls: options.abortOnNonText ? [] : [{ functionName: 'get_summary', params: { meeting_id: 'fixture' }, raw: ['raw call'] }] }
+      }
+      dispose() {}
+    },
     LlamaChatSession: class {
       constructor(options: LlamaChatSessionOptions) { fake.sessions.push(options) }
       setChatHistory() {}
@@ -34,7 +49,7 @@ vi.mock('node-llama-cpp', async (original) => {
   }
 })
 
-beforeEach(() => { fake.sessions.length = 0; fake.loads.length = 0; fake.llamas.length = 0; fake.disposed = 0; fake.contextFails = 0; fake.loadFails = 0; fake.contextError = undefined; fake.warmFails = 0; fake.embedFails = 0; fake.embedReadFails = 0; fake.vram = { total: 0, unifiedSize: 0 }; fake.caps.length = 0 })
+beforeEach(() => { fake.general = {}; fake.agentText = 'Answer'; fake.sessions.length = 0; fake.loads.length = 0; fake.llamas.length = 0; fake.disposed = 0; fake.contextFails = 0; fake.loadFails = 0; fake.contextError = undefined; fake.warmFails = 0; fake.embedFails = 0; fake.embedReadFails = 0; fake.vram = { total: 0, unifiedSize: 0 }; fake.caps.length = 0 })
 
 describe('model prompt wrapper', () => {
   it.each(['gemma4', 'qwen3', 'gpt-oss'])('preload and answers use the same format for %s', async (architecture) => {
@@ -176,4 +191,119 @@ describe('what the engine says goes to the log it is given (main.log, #190)', ()
     ])
     expect(lines[1][1]).toContain('A context size of 2048 is too large')
   })
+})
+
+
+it('uses native constrained functions, preserves raw calls and keeps definitions on the final turn', async () => {
+  fake.architecture = 'gemma4'; fake.agentOptions.length = 0; fake.agentHistories.length = 0
+  const llm = createLlm()
+  await llm.load('fixture.gguf', 8192, 8192)
+  try {
+    const history: AgentRequest['history'] = [{ type: 'user', text: 'Fixture question' }, { type: 'model', response: [] }]
+    const tokens: string[] = []
+    const result = await llm.agent({ history, tools: askTools, maxTokens: 1024 }, t => tokens.push(t))
+    expect(result).toMatchObject({ read: 7, written: 3, calls: [{ name: 'get_summary', args: { meeting_id: 'fixture' }, raw: ['raw call'] }] })
+    expect(result.history).toBe(history)
+    expect(result.unparsedToolSyntax).toBe(false)
+    expect((fake.sessions.at(-1) as LlamaChatSessionOptions).chatWrapper).toBeInstanceOf(GemmaTools)
+    fake.agentText = '<|tool_call>call:get_summary{}<tool_call|>'
+    const unparsed = await llm.agent({ history, maxTokens: 1024 }, () => {})
+    expect(unparsed.unparsedToolSyntax).toBe(true)
+    expect(unparsed.text).not.toContain('<|tool_call>')
+    expect(fake.agentOptions[0]).toMatchObject({ functions: askTools, maxParallelFunctionCalls: 1, maxTokens: 1024, abortOnNonText: false })
+    expect(fake.agentOptions[1]).toMatchObject({ functions: askTools, abortOnNonText: true })
+    expect(tokens).toEqual([])
+  } finally { await llm.unload() }
+})
+
+it('keeps the rendered function history prefix between consecutive tool rounds', () => {
+  const wrapper = new GemmaTools()
+  const first = { type: 'functionCall' as const, name: 'get_summary', params: { meeting_id: 'one' }, result: 'Source one', startsNewChunk: true }
+  const second = { ...first, params: { meeting_id: 'two' }, result: 'Source two' }
+  const render = (response: typeof first[]) => wrapper.generateContextState({ chatHistory: [{ type: 'user', text: 'Question' }, { type: 'model', response }], availableFunctions: askTools }).contextText.toString()
+  expect(render([first, second]).startsWith(render([first]))).toBe(true)
+})
+
+
+it.each(['gemma4', 'gpt-oss'])('enters constrained search mode without changing the declaration prefix for %s', async architecture => {
+  fake.architecture = architecture; fake.agentOptions.length = 0
+  const llm = createLlm()
+  await llm.load('fixture.gguf', 8192, 8192)
+  try {
+    const history: AgentRequest['history'] = [{ type: 'user', text: 'Missing detail' }, { type: 'model', response: [] }]
+    await llm.agent({ history, tools: askTools, requireSearch: true, maxTokens: 1024 }, () => {})
+    const wrapper = fake.agentWrappers.at(-1)!
+    const state = wrapper.generateContextState({ chatHistory: history, availableFunctions: askTools })
+    expect(state.functionCall).toEqual({ initiallyEngaged: true, disengageInitiallyEngaged: [] })
+    expect(Object.keys(fake.agentOptions[0].functions)).toEqual(['search_words', 'search_meaning'])
+    const plain = architecture === 'gemma4' ? new GemmaTools() : new HarmonyChatWrapper()
+    const normal = plain.generateContextState({ chatHistory: history, availableFunctions: askTools }).contextText.toString()
+    expect(state.contextText.toString()).toBe(normal + (architecture === 'gemma4' ? '<|tool_call>call:' : '<|channel|>commentary to=functions.'))
+    expect(state.contextText.toString()).toContain('get_transcript')
+    const call = { type: 'functionCall' as const, startsNewChunk: true, name: 'search_words', params: { words: 'seats', meeting_ids: null }, result: { sources: [] } }
+    const after = plain.generateContextState({ chatHistory: [...history.slice(0, -1), { type: 'model', response: [call] }], availableFunctions: askTools }).contextText.toString()
+    expect(after.startsWith(state.contextText.toString())).toBe(true)
+  } finally { await llm.unload() }
+})
+
+
+it('cleans agent streams and exposes bounded raw diagnostics only when requested', async () => {
+  fake.architecture = 'gemma4'; fake.agentText = '<|channel>thought<tool_call|>'
+  const llm = createLlm(); await llm.load('fixture.gguf', 8192, 8192)
+  try {
+    const history: AgentRequest['history'] = [{ type: 'user', text: 'Question' }, { type: 'model', response: [] }]
+    const visible: string[] = []
+    const normal = await llm.agent({ history, maxTokens: 1024 }, s => visible.push(s))
+    expect(normal.text).toBe(''); expect(normal.controlSyntax).toBe(true)
+    expect(normal.diagnostics).toBeUndefined(); expect(visible).toEqual([])
+    const traced = await llm.agent({ history, maxTokens: 1024, diagnostics: true }, s => visible.push(s))
+    expect(traced.diagnostics).toMatchObject({ rawResponse: fake.agentText, rawStream: fake.agentText, cleanResponse: '', cut: false })
+    fake.agentText = 'A'.repeat(5000)
+    const bounded = await llm.agent({ history, maxTokens: 1024, diagnostics: true }, () => {})
+    expect(bounded.diagnostics?.rawResponse.length).toBe(4096)
+    expect(bounded.diagnostics?.cut).toBe(true)
+  } finally { await llm.unload() }
+})
+
+
+it('does not publish untagged Gemma draft reasoning before a tool or final answer', async () => {
+  fake.architecture = 'gemma4'
+  const llm = createLlm(); await llm.load('fixture.gguf', 8192, 8192)
+  try {
+    const history: AgentRequest['history'] = [{ type: 'user', text: 'Question' }, { type: 'model', response: [] }]
+    const visible: string[] = []
+    fake.agentText = 'I need to choose a search.<channel|>'
+    await llm.agent({ history, tools: askTools, maxTokens: 1024 }, s => visible.push(s))
+    expect(visible).toEqual([])
+    fake.agentText = 'I checked the search results.<channel|>The answer is supported [1].'
+    const result = await llm.agent({ history, diagnostics: true, maxTokens: 1024 }, s => visible.push(s))
+    expect(visible).toEqual(['The answer is supported [1].'])
+    expect(result.diagnostics?.continuationSuffix).toMatch(/<\|channel>thought\n<channel\|>$/)
+    expect(result.diagnostics?.stopTrigger).toBeNull()
+  } finally { await llm.unload() }
+})
+
+
+it.each([
+  { general: { name: 'Hf', base_model: { count: 1, 0: { name: 'Gemma 4 E4B It' } } }, prime: false },
+  { general: { name: 'Gemma 4 E4B It Q3_K_S' }, prime: false },
+  { general: { name: 'Gemma 4 26B A4B It' }, prime: true },
+  { general: { name: 'google_gemma-4-26B-A4B-it-IQ2_XXS' }, prime: true },
+])('selects agent priming from model metadata for $general.name', async ({ general, prime }) => {
+  fake.architecture = 'gemma4'; fake.general = general
+  const llm = createLlm()
+  await llm.load('renamed.gguf', 8192, 8192)
+  try {
+    const history: AgentRequest['history'] = [{ type: 'user', text: 'Question' }, { type: 'model', response: [] }]
+    const old = new GemmaTools().generateContextState({ chatHistory: history, availableFunctions: askTools }).contextText.toString()
+    const expected = prime ? old : old.replaceAll('<|channel>thought\n<channel|>', '')
+    for (const requireSearch of [false, true]) {
+      await llm.agent({ history, tools: askTools, requireSearch, maxTokens: 1024 }, () => {})
+      const state = fake.agentWrappers.at(-1)!.generateContextState({ chatHistory: history, availableFunctions: askTools })
+      expect(state.contextText.toString()).toBe(expected + (requireSearch ? '<|tool_call>call:' : ''))
+      expect(fake.agentOptions.at(-1)).toMatchObject({ abortOnNonText: false, budgets: { thoughtTokens: 0 }, maxParallelFunctionCalls: 1 })
+    }
+    await llm.agent({ history, maxTokens: 1024 }, () => {})
+    expect(fake.agentOptions.at(-1)).toMatchObject({ abortOnNonText: true, budgets: { thoughtTokens: 0 } })
+  } finally { await llm.unload() }
 })

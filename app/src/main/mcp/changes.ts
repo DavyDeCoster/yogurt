@@ -1,5 +1,6 @@
 import { isLocale, LOCALES } from '../../shared/i18n'
 import { MAX_TERM, MAX_TERMS } from '../../shared/jargon'
+import { WHISPER_CODES, spokenLanguageName } from '../../shared/spoken'
 import { REWRITE_NOTE_MAX } from '../../shared/rewriteNote'
 import { NOTES_MAX } from '../notes'
 import { TITLE_MAX, PEOPLE_MAX } from '../meeting'
@@ -48,8 +49,8 @@ export const changeTools: Tool[] = [
   tool('stop_recording', 'Stops the recording. Transcription and summary follow the saved timing choices.', { id }, [], true),
   tool('set_custom_words', `Sets the custom words Yogurt spells right in transcripts and notes (names, products, acronyms), replacing the list: at most ${MAX_TERMS}, each at most ${MAX_TERM} characters. Gives the list kept.`,
     { words: { type: 'array', items: { type: 'string' } } }, ['words'], true),
-  tool('set_spoken_language', 'Sets the language spoken in meetings: "en" (English only, the most accurate for English) or "multi" (any language, heard per meeting).',
-    { language: { type: 'string', enum: ['en', 'multi'] } }, ['language']),
+  tool('set_spoken_language', 'Sets the language spoken in meetings: "en" (English only, the most accurate for English), another language\'s code ("es", "de"…: the most accurate for meetings all in that language) or "multi" (any language, heard per meeting).',
+    { language: { type: 'string', enum: [...WHISPER_CODES, 'multi'] } }, ['language']),
   tool('set_transcription_timing', 'Sets when future recordings are transcribed. "live-on-power" is during the call while the computer is plugged in, and after the call when it is on battery.',
     { timing: { type: 'string', enum: ['live', 'live-on-power', 'after-call', 'manual'] } }, ['timing']),
   tool('set_wait_for_charger', 'On a computer with a battery: whether transcription Yogurt starts by itself waits until the computer is plugged in.',
@@ -214,10 +215,10 @@ export function changeHandlers({ d, meetingOf, folderOf, summary, log }: Ctx): R
       return ok({ custom_words: d.app.setJargon(words as string[]) })
     },
     async set_spoken_language(a) {
-      const v = oneOf(a, 'language', ['en', 'multi'] as const)
-      if (!v) throw new Refusal('language is needed: "en" or "multi".')
+      const v = oneOf(a, 'language', [...WHISPER_CODES, 'multi'] as const)
+      if (!v) throw new Refusal('language is needed: "en", another language\'s code ("es", "de"…) or "multi".')
       d.app.setSpoken(v)
-      return `Meetings are now heard as ${v === 'en' ? 'English only' : 'any language'}.`
+      return `Meetings are now heard as ${v === 'multi' ? 'any language' : `${spokenLanguageName(v, 'en')} only`}.`
     },
     async set_transcription_timing(a) {
       const value = oneOf(a, 'timing', ['live', 'live-on-power', 'after-call', 'manual'] as const)

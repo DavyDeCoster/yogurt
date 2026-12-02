@@ -16,10 +16,12 @@ afterEach(() => {
   dirs.splice(0).forEach((d) => rmSync(d, { recursive: true, force: true }))
 })
 const wait = (ms = 5) => new Promise((r) => setTimeout(r, ms))
+/** stops the meeting as the store has it now (setup's own stop sends the row it was made with) */
+const stopsOf = (s: { store: Store; m: Meeting; stopWith: (m: Meeting) => void }) => s.stopWith(s.store.meeting(s.m.id)!)
 /** waits for what an assertion needs, up to 5 s: a fixed sleep was too short on a slow Windows runner */
 const until = (check: () => void) => vi.waitFor(check, { timeout: 5000, interval: 10 })
 
-function setup(o: { source?: string; summaryLanguage?: () => string; me?: string; named?: () => Promise<void>; namesWaitMs?: number; reply?: string | ((prompt: string) => string); during?: () => void; load?: Promise<void>; title?: string; recording?: () => boolean; smallMac?: boolean; showLoading?: boolean } = {}) {
+function setup(o: { source?: string; summaryLanguage?: () => string; me?: string; named?: () => Promise<void>; namesWaitMs?: number; voiced?: (id: string) => Promise<void>; reply?: string | ((prompt: string) => string); during?: () => void; load?: Promise<void>; title?: string; recording?: () => boolean; smallMac?: boolean; showLoading?: boolean } = {}) {
   const d = mkdtempSync(join(tmpdir(), 'yogurt-notes-'))
   dirs.push(d)
   const store = openStore(join(d, 'yogurt.db'))
@@ -41,10 +43,10 @@ function setup(o: { source?: string; summaryLanguage?: () => string; me?: string
   const queue = createQueue({ recording: o.recording ?? (() => false), smallMac: o.smallMac ?? false })
   const notes = hookNotes({
     store, queue, model: { llm: async (signal) => { if (signal) signals.push(signal); await o.load; return llm }, needsLoad: () => true }, showLoading: o.showLoading,
-    transcribed: () => transcript, named: o.named, namesWaitMs: o.namesWaitMs, language: () => 'spanish', summaryLanguage: o.summaryLanguage,
+    transcribed: () => transcript, named: o.named, namesWaitMs: o.namesWaitMs, voiced: o.voiced, language: () => 'spanish', summaryLanguage: o.summaryLanguage,
     onStop: (fn) => stops.push(fn), send: (v) => sent.push(v), changed: (id) => changed.push(id), peopleRewriteMs: 30, me: () => o.me ?? '',
   })
-  return { store, m, notes, sent, prompts, changed, queue, llm, signals, stop: () => stops.forEach((f) => f(m)), transcribed }
+  return { store, m, notes, sent, prompts, changed, queue, llm, signals, stop: () => stops.forEach((f) => f(m)), stopWith: (now: Meeting) => stops.forEach((f) => f(now)), transcribed }
 }
 
 describe('hookNotes', () => {
@@ -279,6 +281,36 @@ describe('hookNotes', () => {
     await wait(10)
     expect(s.prompts).toEqual([])
     await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+  })
+  it('the voices are told apart before the notes are written, after the names from the call', async () => {
+    const order: string[] = []
+    let voiced!: () => void
+    const s = setup({ named: async () => { order.push('named') }, voiced: (id) => { order.push(`voices ${id === s.m.id}`); return new Promise<void>((r) => { voiced = r }) } })
+    s.stop(); s.transcribed()
+    await until(() => expect(order).toEqual(['named', 'voices true']))
+    await wait(20)
+    expect(s.prompts).toEqual([])
+    voiced()
+    await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+  })
+  it('a voice pass that fails never fails the notes', async () => {
+    const s = setup({ voiced: () => Promise.reject(new Error('the voices process ended')) })
+    s.stop(); s.transcribed()
+    await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+    expect(s.notes.view(s.m.id).status).toBe('done')
+  })
+  it('a voice pass that throws before it starts never fails the notes either', async () => {
+    const s = setup({ voiced: () => { throw new Error('no worker') } })
+    s.stop(); s.transcribed()
+    await until(() => expect(s.store.notes(s.m.id).enhanced).not.toBeNull())
+  })
+  it('a meeting whose summary is written by hand asks for no voices here (they are told apart on their own)', async () => {
+    const voiced = vi.fn(async () => {})
+    const s = setup({ voiced })
+    s.store.updateMeeting(s.m.id, { summaryManual: true })
+    stopsOf(s)
+    s.transcribed(); await wait(20)
+    expect(voiced).not.toHaveBeenCalled()
   })
   it('edits to the enhanced notes are saved and marked as edited; writing again clears that', async () => {
     const s = setup()

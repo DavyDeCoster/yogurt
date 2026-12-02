@@ -43,7 +43,7 @@ async function record(app: ElectronApplication, page: Page) {
 
 async function leaveRecorder(w: Page) {
   // The mic swaps its SVG under the pointer. Leave from a target that stays mounted.
-  await w.getByTestId('widget-time').hover()
+  await w.getByTestId('widget-wave').hover()
   await w.mouse.move(0, 0)
 }
 
@@ -54,9 +54,8 @@ test('the widget is a compact horizontal recorder with one live wave and no exte
     const w = await record(app, page)
     const pill = w.getByTestId('widget')
     await expect(pill).toHaveAttribute('data-kind', 'recording')
-    await expect.poll(() => pill.evaluate(el =>
-      el.getBoundingClientRect().width - Math.round(el.querySelector('.widget-time')!.getBoundingClientRect().width),
-    )).toBe(53)
+    await expect(pill).toHaveCSS('width', '79px')
+    await expect(pill).toHaveAccessibleName(/^Recording /)
     const s = await snap(app)
     expect(s.visible).toBe(true)
     const style = await pill.evaluate((el) => ({ shadow: getComputedStyle(el).boxShadow, width: el.getBoundingClientRect().width, height: el.getBoundingClientRect().height }))
@@ -67,18 +66,23 @@ test('the widget is a compact horizontal recorder with one live wave and no exte
     // one meter, moved by the microphone of the fake call
     await expect(w.getByTestId('widget-wave')).toHaveCount(1)
     await expect.poll(async () => Number(await w.getByTestId('widget-wave').getAttribute('data-level')), { timeout: 15_000 }).toBeGreaterThan(0.05)
-    await expect(w.getByTestId('widget-time')).not.toHaveText('0:00')
+    await expect(w.getByTestId('widget-time')).toHaveCSS('width', '0px')
     // Recording controls belong in the meeting; the entire pill opens that note.
     await expect(w.getByTestId('widget-pause')).toHaveCount(0)
     await expect(w.getByTestId('widget-stop')).toHaveCount(0)
     await expect(w.getByTestId('widget-resume')).toHaveCount(0)
-    await expect(w.getByTestId('logo')).toHaveCount(0)
+    await expect(w.getByTestId('logo')).toBeVisible()
+    await expect(w.getByTestId('logo').locator('path')).toHaveCSS('fill', 'rgb(255, 255, 255)')
     for (const colorScheme of ['light', 'dark'] as const) {
       await w.emulateMedia({ colorScheme })
       // The charcoal recorder keeps the light brand purple in both appearances.
       const accent = 'rgb(183, 128, 255)'
       await expect(w.getByTestId('widget-wave')).toHaveCSS('color', accent)
     }
+    await pill.hover()
+    await expect(pill).toHaveAttribute('data-open', 'true')
+    await expect(w.getByTestId('widget-time')).toBeVisible()
+    await expect(w.getByTestId('widget-time')).not.toHaveText('0:00')
   } finally { await app.close() }
 })
 
@@ -86,7 +90,7 @@ async function captureCenteredReadout(app: ElectronApplication, pill: Locator, p
   const png = await pill.screenshot({ path, scale: 'device' })
   const { boxes, controls, center, width } = await pill.evaluate(el => {
     const bounds = el.getBoundingClientRect()
-    const boxes = ['widget-wave', 'widget-time'].map(id => {
+    const boxes = ['widget-wave', el.getAttribute('data-open') === 'true' ? 'widget-time' : 'logo'].map(id => {
       const b = el.querySelector(`[data-testid="${id}"]`)!.getBoundingClientRect()
       return { left: b.left - bounds.left, right: b.right - bounds.left, mid: b.top - bounds.top + b.height / 2 }
     })
@@ -101,7 +105,7 @@ async function captureCenteredReadout(app: ElectronApplication, pill: Locator, p
   for (const box of boxes) expect(Math.abs(box.mid - center)).toBeLessThanOrEqual(0.5)
   for (const mid of controls) expect(Math.abs(mid - center)).toBeLessThanOrEqual(0.5)
   expect(png.readUInt32BE(16)).toBe(Math.round(width) * 2)
-  // The old line boxes already lined up. Check the painted digits and strokes at Retina scale too.
+  // The old line boxes already lined up. Check the painted mark, digits and strokes at Retina scale too.
   const ink = await app.evaluate(({ nativeImage }, { data, boxes, center }) => {
     const image = nativeImage.createFromBuffer(Buffer.from(data, 'base64'))
     const pixels = image.toBitmap(), stride = image.getSize().width * 4
@@ -133,22 +137,37 @@ test('each visible recorder frame fits its contents across hover, mute and unmut
     const badge = w.getByTestId('widget-mic-off')
     const watch = await pill.evaluateHandle(el => {
       const errors = new Set<string>(), seen = new Set<string>()
+      const header = ['logo', 'widget-wave', 'widget-time'].map(id => el.querySelector(`[data-testid="${id}"]`))
       const sample = () => {
         const open = el.dataset.open === 'true', bounds = el.getBoundingClientRect()
-        const timer = el.querySelector('.widget-time')!.getBoundingClientRect()
+        const timer = el.querySelector('.widget-time')
+        const mark = el.querySelector('[data-testid="logo"]')!.getBoundingClientRect()
+        if (!timer) errors.add('timer unmounted')
+        if (header.some(node => !node || !el.contains(node))) errors.add('header node swapped')
+        const moving = el.getAnimations({ subtree: true }).some(a => a.playState === 'running' && !((a.effect as KeyframeEffect | null)?.target?.closest('.recording-wave')))
         const divider = el.querySelector('.widget-mic-status')?.getBoundingClientRect()
         const label = open ? 'expanded' : divider ? 'muted pill' : 'unmuted pill'
         seen.add(label)
-        const width = open ? 340 : Math.round(53 + timer.width + (divider ? 49 : 0))
-        if (Math.abs(bounds.width - width) > 0.01) errors.add(`${label} width ${bounds.width}, expected ${width}`)
+        const width = open ? 340 : 79 + (divider ? 49 : 0)
+        if (!moving && Math.abs(bounds.width - width) > 0.01) errors.add(`${label} width ${bounds.width}, expected ${width}`)
         if (bounds.left < 0 || bounds.top < 0 || bounds.right > innerWidth || bounds.bottom > innerHeight) errors.add('surface outside native window')
-        if (divider && Math.abs(divider.left - timer.right - 12) > 0.01) errors.add('badge gap')
+        const wave = el.querySelector('[data-testid=widget-wave]')!.getBoundingClientRect()
+        if (!moving && !open && divider && Math.abs(divider.left - wave.right - 12) > 0.01) errors.add('badge gap')
+        if (mark.right > wave.left + 0.5) errors.add('mark overlaps bars')
+        for (const box of [mark, wave]) if (box.left < bounds.left - .5 || box.right > bounds.right + .5 || box.top < bounds.top - .5 || box.bottom > bounds.bottom + .5) errors.add('header clipped')
+        if (!moving && timer && ((getComputedStyle(timer).opacity !== '0') !== open)) errors.add('timer visibility')
+        if (divider && timer) {
+          const badge = el.querySelector('.widget-mic-off')!.getBoundingClientRect(), clock = timer.getBoundingClientRect()
+          const visibleRight = Math.min(badge.right, divider.right), visibleLeft = Math.max(badge.left, divider.left)
+          if (visibleRight > visibleLeft && Number(getComputedStyle(timer).opacity) > .01 && clock.width > 0
+            && Math.min(clock.right, visibleRight) > Math.max(clock.left, visibleLeft) + .5) errors.add('muted badge overlaps timer')
+        }
         const preview = el.querySelector<HTMLElement>('.widget-preview')!
         const visible = getComputedStyle(preview).visibility === 'visible'
         const content = preview.getBoundingClientRect()
-        if (visible !== open || (visible && (content.left < bounds.left || content.right > bounds.right || content.bottom > bounds.bottom))) errors.add('transcript clipped or visible in the pill')
+        if (!moving && (visible !== open || (visible && (content.left < bounds.left || content.right > bounds.right || content.bottom > bounds.bottom)))) errors.add('transcript clipped or visible in the pill')
         const brand = el.querySelector('.widget-brand')
-        if (open !== !!brand || (brand && getComputedStyle(brand).opacity !== '1')) errors.add('logo missing on open')
+        if (!brand || getComputedStyle(brand).opacity !== '1') errors.add('logo missing on open')
       }
       // Sample state commits as well as animation frames: an eventual width assertion misses the first bad paint.
       const observer = new MutationObserver(sample)
@@ -179,20 +198,19 @@ test('each visible recorder frame fits its contents across hover, mute and unmut
   } finally { await app.close() }
 })
 
-test('the pill follows its row when the row widens without the clock gaining a character', async () => {
+test('the pill follows its row when an item widens', async () => {
   const { app, page } = await launch()
   try {
     const w = await record(app, page), pill = w.getByTestId('widget')
-    // The row sits 12px inside the pill on both sides (the pill's width is rounded, so allow a pixel).
+    // Compact row offsets are 12px left / 13.5px right, plus the 1px pill border; keep it contained as it widens.
     const fit = () => pill.evaluate(el => {
       const row = el.querySelector('.widget-readout')!.getBoundingClientRect(), bounds = el.getBoundingClientRect()
-      return { width: bounds.width, chars: el.querySelector('.widget-time')!.textContent!.length, inset: bounds.right - row.right, inside: row.width > 0 && row.left >= bounds.left && row.right <= bounds.right }
+      return { width: bounds.width, inset: bounds.right - row.right, inside: row.width > 0 && row.left >= bounds.left && row.right <= bounds.right }
     })
     await expect.poll(async () => (await fit()).inside).toBe(true)
     const before = await fit()
     expect(before.inset).toBeGreaterThan(11)
-    // A wider font at another display scale, or a wider badge: the row grows by 30px (18px after its 12px gap) and
-    // the clock stays as long.
+    // A wider badge grows the row by 30px (18px after its 12px gap).
     // React doesn't know this node, so put it back if a render drops it.
     const widen = () => pill.evaluate(el => {
       const row = el.querySelector('.widget-readout')!
@@ -204,7 +222,7 @@ test('the pill follows its row when the row widens without the clock gaining a c
     })
     await expect.poll(async () => { await widen(); return (await fit()).width }).toBe(before.width + 30)
     const after = await fit()
-    expect(after.chars).toBe(before.chars)
+    await expect(pill.getByTestId('widget-time')).toHaveCSS('width', '0px')
     expect(after.inside).toBe(true)
     expect(after.inset).toBeGreaterThan(11)
     // The app's own record of the pill follows, so hover and clicks land on what is drawn.
@@ -228,33 +246,40 @@ test('the header and expanded card share confirmed mute, across collapse, reload
         await page.emulateMedia({ colorScheme }); await w.emulateMedia({ colorScheme })
         const expanded = name.endsWith('card')
         const details = expanded ? ['logo', 'widget-wave', 'widget-time', 'widget-mic']
-          : name === 'off-collapsed' ? ['widget-wave', 'widget-time', 'widget-mic-off'] : ['widget-wave', 'widget-time']
+          : name === 'off-collapsed' ? ['logo', 'widget-wave', 'widget-mic-off'] : ['logo', 'widget-wave']
         if (expanded) {
           await expect(pill).toHaveCSS('width', '340px')
           await expect(pill.getByTestId('logo').locator('path')).toHaveCSS('fill', 'rgb(255, 255, 255)')
-        } else await expect(pill.getByTestId('logo')).toHaveCount(0)
+        } else {
+          await expect(pill.getByTestId('widget-time')).toHaveCSS('width', '0px')
+          await expect(pill).toHaveCSS('width', name === 'off-collapsed' ? '128px' : '79px')
+        }
         await expect(pill.getByTestId('widget-wave')).toHaveCSS('color', 'rgb(183, 128, 255)')
         await expect.poll(() => pill.evaluate((el, ids) => {
           const boxes = ids.map(id => el.querySelector(`[data-testid="${id}"]`)?.getBoundingClientRect())
-          if (!boxes.every((box, i) => box && (i === 0 || box.left > boxes[i - 1]!.right))) return false
-          if (ids.includes('logo')) return true
+          if (!boxes.every((box, i) => box && (i === 0 || box.left > boxes[i - 1]!.right))) return { check: 'header order', boxes }
+          if (el.getAttribute('data-open') === 'true') return null
           const pill = el.getBoundingClientRect()
-          const [wave, time, mic] = boxes
-          if (Math.round(wave!.left - pill.left) !== 13 || Math.round(time!.left - wave!.right) !== 12) return false
-          if (!mic) return Math.abs(pill.right - time!.right - 13) <= 0.5
+          const [mark, wave, mic] = boxes
+          // Check the painted mark, not the 1px blank inset in its 20px SVG canvas.
+          const ink = el.querySelector('[data-testid="logo"] path')!.getBoundingClientRect()
+          const compact = { markWidth: mark!.width, leftInset: ink.left - pill.left, gap: wave!.left - mark!.right }
+          if (Math.abs(compact.markWidth - 20) > .5 || Math.abs(compact.leftInset - 14) > .5 || Math.abs(compact.gap - 16.5) > .5) return { check: 'compact mark', ...compact }
+          if (!mic) return Math.abs(pill.right - wave!.right - 14) <= 0.5 ? null : { check: 'right inset', inset: pill.right - wave!.right }
           const divider = el.querySelector('.widget-mic-status')?.getBoundingClientRect()
-          if (!divider) return false
-          return Math.abs(divider.left - time!.right - 12) <= 0.5 && Math.round(mic.left - divider.left) === 13
-            && Math.round(pill.right - mic.right) === 13
+          if (!divider) return { check: 'missing mic divider' }
+          const fits = Math.abs(divider.left - wave!.right - 12) <= 0.5 && Math.round(mic.left - divider.left) === 13
+            && Math.abs(pill.right - mic.right - 14) <= .5
             && divider.top - pill.top === 9 && pill.bottom - divider.bottom === 9
             && mic.width === 24 && mic.height === 24
-        }, details)).toBe(true)
+          return fits ? null : { check: 'mic geometry', divider, mic, wave, pill }
+        }, details)).toBeNull()
         await page.getByTestId('note-state').locator('..').screenshot({ path: testInfo.outputPath(`mic-${name}-header-${colorScheme}.png`) })
         await captureCenteredReadout(app, pill, testInfo.outputPath(`mic-${name}-pill-${colorScheme}.png`))
       }
       await page.emulateMedia({ colorScheme: null }); await w.emulateMedia({ colorScheme: null })
     }
-    await expect(card).toHaveCount(0)
+    await expect(card).toBeHidden()
     await expect(w.getByTestId('widget-mic-off')).toHaveCount(0)
     await capture('on-collapsed')
     await pill.hover()
@@ -265,7 +290,7 @@ test('the header and expanded card share confirmed mute, across collapse, reload
     await expect(card).toBeDisabled()
     await expect(header).toHaveAccessibleName('Unmute my mic')
     await expect(card).toHaveAttribute('aria-pressed', 'true')
-    await expect(w.getByTestId('widget-mic-off')).toHaveCount(0)
+    await expect(w.getByTestId('widget-mic-off').locator('..')).toHaveCSS('width', '0px')
     await capture('off-card')
     await leaveRecorder(w)
     await expect(pill).toHaveAttribute('data-open', 'false')
@@ -284,6 +309,8 @@ test('the header and expanded card share confirmed mute, across collapse, reload
       await page.screenshot({ path: testInfo.outputPath(`mic-paused-note-${colorScheme}.png`) })
     }
     await page.getByTestId('note-pause').click()
+    // resuming takes a moment, and the mic button ignores keys until it has
+    await expect(header).toBeEnabled()
     await header.press('Space')
     await expect(page.getByText('Unmuting mic…')).toBeVisible()
     await expect(header).toHaveAttribute('aria-pressed', 'false')
@@ -464,7 +491,7 @@ test('clicking the widget opens the note', async () => {
     await fake(app, 'go', '')
     await expect(page.getByTestId('home')).toBeVisible()
     const before = await fake<{ presented: number }>(app, 'main')
-    await w.getByTestId('widget-time').click()
+    await w.getByTestId('widget-wave').click()
     await expect(page.getByTestId('note-title')).toBeVisible()
     // the main window is brought to the front on the note (hidden in test runs, so the request is what is checked)
     expect(await fake<{ presented: number; route: string }>(app, 'main')).toMatchObject({ presented: before.presented + 1, route: meeting })
@@ -491,7 +518,7 @@ test('closing the foreground window reveals the recorder and its click reopens t
       main.close(); main.emit('hide')
     })
     await expect.poll(async () => (await snap(app)).visible).toBe(true)
-    await w.getByTestId('widget-time').click()
+    await w.getByTestId('widget-wave').click()
     await expect.poll(async () => (await fake<{ route: string }>(app, 'main')).route).toBe(meeting)
     expect((await snap(app)).visible).toBe(false)
     await expect.poll(() => app.windows().some((p) => !p.url().includes('#') && !p.isClosed())).toBe(true)
@@ -522,6 +549,20 @@ test('the recorder hides when the main window is foregrounded and returns when i
     await page.getByTestId('note-stop').click()
     await foreground(true)
     expect((await snap(app)).visible).toBe(false)
+  } finally { await app.close() }
+})
+
+test('live transcription pausing opens the recorder to say so, then lets it close again (#217)', async () => {
+  const { app, page } = await launch()
+  try {
+    const w = await record(app, page)
+    await expect(w.getByTestId('widget')).toHaveAttribute('data-open', 'false')
+    await fake(app, 'warn', 'live-paused')
+    await expect(w.getByTestId('widget')).toHaveAttribute('data-open', 'true')
+    await expect(w.getByTestId('widget-note')).toContainText('Live transcription paused')
+    // held open it covered other windows for the rest of a long meeting: after 8 s it is the small pill again
+    await expect(w.getByTestId('widget')).toHaveAttribute('data-open', 'false', { timeout: 15_000 })
+    await expect(page.getByTestId('note-state')).toHaveAttribute('data-state', 'recording')
   } finally { await app.close() }
 })
 
@@ -583,7 +624,8 @@ test('reduced motion keeps five visible bars without travel', async () => {
     await expect.poll(() => drawn('widget-wave')).toBe(true)
     // and so is the page opening with it already on
     await w.reload()
-    await expect(w.getByTestId('widget-time')).toBeVisible()
+    await expect(w.getByTestId('logo')).toBeVisible()
+    await expect(w.getByTestId('widget-time')).toHaveCSS('width', '0px')
     await expect.poll(() => drawn('widget-wave')).toBe(true)
   } finally { await app.close() }
 })
@@ -623,9 +665,9 @@ test('hover stays stationary and pointer-down movement drags immediately without
   try {
     const w = await record(app, page)
     const widget = w.getByTestId('widget')
-    // the pill hugs its content: the same space at both ends
-    // measured once it settles: the pill resizes to its timer and animates there; 13 is 12 inside the 1px border
-    await expect.poll(() => widget.evaluate(el => { const r = el.getBoundingClientRect(), a = el.querySelector('[data-testid=widget-wave]')!.getBoundingClientRect(), z = el.querySelector('[data-testid=widget-time]')!.getBoundingClientRect(); return [Math.round(a.left - r.left), Math.round(r.right - z.right)] })).toEqual([13, 13])
+    // Compact SVG inset: 12px + 1px border = 13px (painted mark: 14px).
+    // Trailing bars: 13.5px + 1px border = 14.5px, rounded to 15px here.
+    await expect.poll(() => widget.evaluate(el => { const r = el.getBoundingClientRect(), a = el.querySelector('[data-testid=logo]')!.getBoundingClientRect(), z = el.querySelector('[data-testid=widget-wave]')!.getBoundingClientRect(); return [Math.round(a.left - r.left), Math.round(r.right - z.right)] })).toEqual([13, 15])
     const before = (await snap(app)).bounds!
     const box = (await w.getByTestId('widget').boundingBox())!
     const presented = (await fake<{ presented: number }>(app, 'main')).presented
@@ -761,7 +803,7 @@ test('hover transcript shows a readable conversation and keeps your place when n
       await expect(preview.getByTestId('widget-preview-open')).toHaveCount(0)
       await expect(preview.locator('.widget-preview-header')).toHaveCount(0)
     }
-    await w.getByTestId('widget-time').click()
+    await w.getByTestId('widget-wave').click()
     await expect.poll(async () => (await fake<{ presented: number }>(app, 'main')).presented).toBe(before + 1)
   } finally { await app.close() }
 })
@@ -812,7 +854,7 @@ test('hover groups speaker runs and keeps live words stable through updates and 
     await log.evaluate(el => { el.scrollTop = 0; el.dispatchEvent(new Event('scroll')) })
     await w.mouse.move(0, 0)
     await preview.waitForTimeout(220)
-    await w.getByTestId('widget-time').hover()
+    await w.getByTestId('widget-wave').hover()
     expect(preview.isClosed()).toBe(false)
     expect(await log.evaluate(el => el.scrollTop)).toBe(0)
     await preview.getByTestId('widget-preview-latest').click()

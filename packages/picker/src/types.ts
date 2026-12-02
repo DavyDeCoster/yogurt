@@ -81,6 +81,18 @@ export interface CatalogEmbedding {
   dims: number
 }
 
+/** The model that tells speakers apart by voice after a meeting: one ONNX file, run by sherpa-onnx in a process of its own */
+export interface CatalogVoices {
+  id: string
+  name: string
+  license: string
+  /** the credit its licence asks for (CC-BY-4.0), with the note that the weights are converted */
+  attribution: string
+  url: string
+  sha256: string
+  bytes: number
+}
+
 /** One file of a downloaded model folder; path is relative to it */
 export interface CatalogFile {
   path: string
@@ -113,6 +125,8 @@ export interface Catalog {
   whisperServer: CatalogBinary
   parakeetServer?: CatalogBinary
   embedding: CatalogEmbedding
+  /** left out: nobody is told apart by voice */
+  voices?: CatalogVoices
 }
 
 export interface AsrChoice {

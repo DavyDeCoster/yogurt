@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 
 import { AudioLines, ChevronRight, Ellipsis, Folder as FolderIcon, Mic, Pencil, RotateCcw, Trash2 } from './Icons'
 import { RegenerateForm } from './RegenerateForm'
 import { t } from '../../../shared/i18n'
+import { RecordingMenuItems, type RecordingMenuActions } from './RecordingMenuItems'
 
 /** Only show generation when it can produce a summary; explain temporary waits. */
 export function summaryAction({ hasSummary, hasContent, recording, busy, downloading, trashed }: {
@@ -17,7 +18,8 @@ export function summaryAction({ hasSummary, hasContent, recording, busy, downloa
 }
 
 /** The note's actions share one menu and one anchor for folders and generation. */
-export function NoteMenu({ onResume, resumeDisabled, transcription, recording, savePending, onRename, onDelete, folders, trashed, generation, hasSummary, edited, rewriteOpen, setRewriteOpen, onWriteAgain }: {
+export function NoteMenu({ recordingActions, onResume, resumeDisabled, transcription, recording, savePending, onRename, onDelete, folders, trashed, generation, hasSummary, edited, rewriteOpen, setRewriteOpen, onWriteAgain }: {
+  recordingActions?: RecordingMenuActions
   onResume?: () => void; resumeDisabled?: boolean
   transcription?: {reason?:string;run:()=>void}
   recording: boolean; savePending?: boolean; onRename: () => void; onDelete: () => void; folders?: (close: () => void) => ReactNode
@@ -31,14 +33,13 @@ export function NoteMenu({ onResume, resumeDisabled, transcription, recording, s
   const [inFolders, setInFolders] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   const button = useRef<HTMLButtonElement>(null)
-  const first = useRef<HTMLButtonElement>(null)
 
   const close = (restore = true) => { setOpen(false); setRewriteOpen(false); if (restore) button.current?.focus({ preventScroll: true }) }
   useEffect(() => { if (!generation) setRewriteOpen(false) }, [!!generation])
   useEffect(() => {
     if (rewriteOpen) root.current?.querySelector('input')?.focus({ preventScroll: true })
     if (!open && !rewriteOpen) { if (!presence.value) setInFolders(false); return }
-    if (!rewriteOpen) first.current?.focus()
+    if (!rewriteOpen) root.current?.querySelector<HTMLButtonElement>('[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)')?.focus()
     const away = (e: MouseEvent) => { if (!root.current?.contains(e.target as Node)) close(false) }
     document.addEventListener('mousedown', away)
     return () => document.removeEventListener('mousedown', away)
@@ -69,7 +70,8 @@ export function NoteMenu({ onResume, resumeDisabled, transcription, recording, s
         <div key="menu" data-testid="note-menu" {...presence.props} role="menu" data-anchor="end" aria-label={t('More')} onKeyDown={onKey}
           className="menu-entry absolute end-0 top-full z-30 mt-2 w-max min-w-60 max-w-[calc(100vw-32px)] rounded-xl border border-line bg-float p-1.5 shadow-[var(--shadow)]">
           {inFolders && folders ? folders(() => { setOpen(false); button.current?.focus() }) : <>
-          <button ref={first} role="menuitem" data-testid="note-rename" onClick={() => run(onRename)} className={row}>
+          <RecordingMenuItems actions={recordingActions} close={() => close()} className={row} />
+          <button role="menuitem" data-testid="note-rename" onClick={() => run(onRename)} className={row}>
             <Pencil size={15} aria-hidden="true" className="text-muted" />{t('Rename')}
           </button>
           {folders && <button role="menuitem" data-testid="note-add-to-folder" aria-haspopup="menu" onClick={() => {

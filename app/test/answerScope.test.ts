@@ -53,7 +53,7 @@ it('keeps a long mixed-direction title available in full when the scope is trunc
 
 it.each([false, true])('shows saved scopes on finished answers, without inventing legacy scope or showing it mid-stream (panel: %s)', panel => {
   vi.stubGlobal('window', { matchMedia: () => ({ matches: false }) })
-  const initial: ConversationView = { id: 'scope', title: '', draft: '', chips: [folder], draftChips: [], firstChips: [], waitsForMeeting: false, waitsForModel: false,
+  const initial: ConversationView = { askBeta: true, id: 'scope', title: '', draft: '', chips: [folder], draftChips: [], firstChips: [], waitsForMeeting: false, waitsForModel: false,
     turns: [{ id: 1, question: 'What changed?', answer: 'The release is ready.', status: 'done', sources: [] }] }
   const render = (scope: ContextTarget[] | undefined, status: ConversationTurn['status']) => {
     initial.turns[0] = { ...initial.turns[0], scope, status }
@@ -62,7 +62,8 @@ it.each([false, true])('shows saved scopes on finished answers, without inventin
   const legacy = render(undefined, 'done')
   expect(legacy).not.toContain('chat-answer-scope')
   expect(legacy).not.toContain('>·</span>')
-  expect(legacy).toContain('class="swap-text" data-resize="true"><span>Copy</span>')
+  expect(legacy).toContain('data-testid="chat-copy-answer" aria-label="Copy"')
+  expect(legacy).toContain('data-testid="chat-regenerate-answer" aria-label="Regenerate"')
   expect(render([], 'done')).toContain('Searched all meetings')
   expect(render([folder], 'done')).toContain('chat-answer-scope')
   expect(render([folder], 'answering')).not.toContain('chat-answer-scope')

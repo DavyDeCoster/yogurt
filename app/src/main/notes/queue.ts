@@ -1,16 +1,18 @@
-import { CONTEXT } from '../../shared/engine-protocol'
+import { CANCEL_MODEL, CONTEXT } from '../../shared/engine-protocol'
 /**
  * readahead: reading a meeting into the model ahead of what will ask about it (while it is recorded, readAhead.ts; when
  * its Ask opens, chat.ts warm); it comes late, never while a small Mac records, and is never run again.
  * index: chunking and embedding meetings for chat across them (library/indexer.ts); it comes last, never while a
  * meeting records, and gives way to anything else (run again after: what it did stays done).
  * folder: one folder proposal per meeting, with the same priority and recording policy as indexing.
+ * voices: telling a finished meeting's speakers apart by voice (voices/). It has a model of its own, so it never waits
+ * for the notes model, but it takes its turn here so it never runs next to one, or while a small Mac records.
  */
-export type JobKind = 'names' | 'enhance' | 'chat' | 'readahead' | 'index' | 'folder'
+export type JobKind = 'names' | 'enhance' | 'chat' | 'readahead' | 'index' | 'folder' | 'voices'
 /** A job gets a signal: aborted when a recording starts on a small Mac. It is then run again from the start later. */
 export type Job = (signal: AbortSignal) => Promise<void>
 
-type Entry = { job: Job; kind: JobKind; meetingId?: string; cancelled?: boolean; done: Promise<void>; resolve(): void; reject(e: unknown): void }
+type Entry = { job: Job; kind: JobKind; meetingId?: string; cancelled?: boolean; /** put off (later): after the other work */ late?: boolean; done: Promise<void>; resolve(): void; reject(e: unknown): void }
 
 /** How long the notes model stays loaded once there is nothing left to do and nothing records (every Mac) */
 export const IDLE_UNLOAD_MS = 10 * 60_000
@@ -79,7 +81,7 @@ export function createQueue(o: {
   const backlog = () => o.backlogMs?.() ?? 0
   const allowed = (kind: JobKind) => {
     if (o.smallMac && releasing) return false
-    if (o.modelReady && !o.modelReady()) return false
+    if (kind !== 'voices' && o.modelReady && !o.modelReady()) return false
     if ((kind === 'index' || kind === 'folder') && o.recording()) return false
     if (kind === 'readahead' && !o.smallMac && backlog() > READ_BACKLOG_MS) return false
     if (o.smallMac) return !o.recording()
@@ -113,7 +115,8 @@ export function createQueue(o: {
     if (running) return
     // a question first (someone is waiting on it), reading ahead only once nothing else can run
     let i = waiting.findIndex((e) => e.kind === 'chat' && allowed(e.kind))
-    if (i === -1) i = waiting.findIndex((e) => e.kind !== 'readahead' && e.kind !== 'index' && e.kind !== 'folder' && allowed(e.kind))
+    if (i === -1) i = waiting.findIndex((e) => !e.late && e.kind !== 'readahead' && e.kind !== 'index' && e.kind !== 'folder' && allowed(e.kind))
+    if (i === -1) i = waiting.findIndex((e) => e.late && allowed(e.kind))
     if (i === -1) i = waiting.findIndex((e) => e.kind === 'readahead' && allowed(e.kind))
     if (i === -1) i = waiting.findIndex((e) => (e.kind === 'index' || e.kind === 'folder') && allowed(e.kind))
     if (i === -1) {
@@ -166,10 +169,18 @@ export function createQueue(o: {
         // a pass goes over every meeting: one waiting is enough
         const queued = waiting.find((x) => x.kind === 'index')
         if (queued) { resolve(); return queued.done }
-      } else if (kind !== 'folder' && (running?.entry.kind === 'readahead' || running?.entry.kind === 'index' || running?.entry.kind === 'folder')) running.abort.abort()
+      } else if (kind !== 'folder' && (running?.entry.kind === 'readahead' || running?.entry.kind === 'index' || running?.entry.kind === 'folder' || running?.entry.late)) running.abort.abort()
       waiting.push({ job, kind, meetingId, done, resolve, reject })
       pump()
       return done
+    },
+    /**
+     * What waited on a job stopped waiting (the summary, on a meeting's voices): the job goes behind the other work.
+     * One already running carries on until something else needs the queue, then starts over after it.
+     */
+    later(meetingId: string, kind: JobKind) {
+      for (const e of waiting) if (e.meetingId === meetingId && e.kind === kind) e.late = true
+      if (running?.entry.meetingId === meetingId && running.entry.kind === kind) running.entry.late = true
     },
     /** Resume replaces only old analysis, without the permanent tombstone used for deletion. */
     cancelAnalysis(meetingId: string, kind?: 'enhance'): Promise<void> {
@@ -177,7 +188,7 @@ export function createQueue(o: {
       for (const e of waiting.filter(matches)) { waiting.splice(waiting.indexOf(e), 1); e.cancelled = true; e.resolve() }
       if (!running || !matches(running.entry)) return Promise.resolve()
       const { entry, abort } = running
-      entry.cancelled = true; abort.abort()
+      entry.cancelled = true; abort.abort(CANCEL_MODEL)
       return entry.done.catch(() => {})
     },
     /** call when any recording starts or stops */

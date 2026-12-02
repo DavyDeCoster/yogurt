@@ -1,0 +1,38 @@
+{
+  "name": "yogurt-mcp",
+  "version": "0.1.0",
+  "description": "Starts the MCP server of Yogurt, the free local meeting notes app, so AI apps can read your meetings.",
+  "mcpName": "io.github.FrigadeHQ/yogurt",
+  "license": "MIT",
+  "author": "Frigade",
+  "homepage": "https://yogurt.so",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/FrigadeHQ/yogurt.git",
+    "directory": "integrations/mcp"
+  },
+  "bugs": "https://github.com/FrigadeHQ/yogurt/issues",
+  "keywords": [
+    "mcp",
+    "model-context-protocol",
+    "meeting-notes",
+    "transcripts",
+    "yogurt"
+  ],
+  "type": "module",
+  "bin": {
+    "yogurt-mcp": "bin/yogurt-mcp.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "tools.json"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "test": "node --test tests/*.test.mjs",
+    "tools": "WRITE_MCP_TOOLS=1 pnpm -C ../../app exec vitest run test/mcpLauncherTools.test.ts"
+  }
+}

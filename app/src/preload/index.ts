@@ -1,4 +1,5 @@
 import type { MeterPacket } from '../shared/speechWave'
+import type { VoiceModelState } from '../shared/beta'
 import { audioUpload } from './audioUpload'
 import type { WidgetLayout } from '../shared/widgetMorph'
 import { contextBridge, ipcRenderer } from 'electron'
@@ -13,6 +14,10 @@ const api: YogurtApi = {
   capabilities: capabilities(platformOf(process.platform, process.env)),
   fake: process.env.YOGURT_FAKE === '1',
   phone: phoneCompanionOn(process.env),
+  models: {
+    list: () => ipcRenderer.invoke('models:list'),
+    remove: id => ipcRenderer.invoke('models:remove', id),
+  },
   setup: {
     state: () => ipcRenderer.invoke('setup:state'),
     onState: (cb) => {
@@ -24,6 +29,15 @@ const api: YogurtApi = {
     skipUpgrade: () => ipcRenderer.invoke('setup:skip-upgrade'),
     downloadUpgrade: () => ipcRenderer.invoke('setup:download-upgrade'),
     removeUpgrade: () => ipcRenderer.invoke('setup:remove-upgrade'),
+  },
+  voiceModel: {
+    state: () => ipcRenderer.invoke('voices:state'),
+    onState: (cb) => {
+      const on = (_e: unknown, state: VoiceModelState) => cb(state)
+      ipcRenderer.on('voices:state', on)
+      return () => { ipcRenderer.removeListener('voices:state', on) }
+    },
+    retry: () => ipcRenderer.invoke('voices:retry'),
   },
   prompt: {
     state: () => ipcRenderer.invoke('prompt:state'),
@@ -188,6 +202,7 @@ const api: YogurtApi = {
     list: () => ipcRenderer.invoke('conversations:list'),
     get: (id) => ipcRenderer.invoke('conversations:get', id),
     ask: (id, q) => ipcRenderer.invoke('conversations:ask', id, q),
+    regenerate: (id, turnId) => ipcRenderer.invoke('conversations:regenerate', id, turnId),
     stop: (id) => { ipcRenderer.send('conversations:stop', id) },
     warm: (id) => { ipcRenderer.send('conversations:warm', id) },
     rename: (id, title) => ipcRenderer.invoke('conversations:rename', id, title),
@@ -255,6 +270,7 @@ const api: YogurtApi = {
     get: () => ipcRenderer.invoke('auto-export:get'),
     set: (on) => ipcRenderer.invoke('auto-export:set', on),
     choose: () => ipcRenderer.invoke('auto-export:choose'),
+    audio: (on) => ipcRenderer.invoke('auto-export:audio', on),
     open: () => ipcRenderer.invoke('auto-export:open'),
     earlier: (save) => ipcRenderer.invoke('auto-export:earlier', save),
     onState: (fn) => { const f = (_e: unknown, s: AutoExportState) => fn(s); ipcRenderer.on('auto-export:state', f); return () => { ipcRenderer.off('auto-export:state', f) } },
@@ -293,6 +309,7 @@ const api: YogurtApi = {
     setDetectMeetingsAutomatically: on => ipcRenderer.invoke('settings:detect-meetings', on),
     setStopWhenCallEnds: (on) => ipcRenderer.invoke('settings:auto-stop', on),
     setIncludeRecordingCredit: (on) => ipcRenderer.invoke('settings:recording-credit', on),
+    setBeta: (key, on) => ipcRenderer.invoke('settings:beta', key, on),
     setLiveTranscript: on => ipcRenderer.invoke('settings:live-transcript', on),
     setTranscriptionTiming: value => ipcRenderer.invoke('settings:transcription-timing', value),
     setWaitForCharger: on => ipcRenderer.invoke('settings:wait-for-charger', on),

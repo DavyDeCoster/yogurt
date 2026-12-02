@@ -1,4 +1,5 @@
 import type { RecordingStart } from '../meeting'
+import { micVoice } from '../../shared/micVoice'
 import type { Meeting, Segment, Store } from '../store'
 import type { NotesModel } from './model'
 import type { Queue } from './queue'
@@ -54,7 +55,7 @@ export function stableTurns(segments: Segment[], nowMs: number, o: { final?: boo
   if (o.final) return { lines, untilMs: taken.at(-1)!.endMs, segments: taken }
   // the segments of the last turn are left for next time
   let k = taken.length
-  const who = (s: Segment) => (s.track === 'me' ? 'me' : s.speaker ?? '')
+  const who = (s: Segment) => (s.track === 'me' ? micVoice(s) ?? 'me' : s.speaker ?? '')
   while (k > 0 && who(taken[k - 1]) === who(taken[taken.length - 1])) k--
   return { lines: lines.slice(0, -1), untilMs: k ? taken[k - 1].endMs : 0, segments: taken.slice(0, k) }
 }

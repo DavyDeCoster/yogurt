@@ -149,6 +149,14 @@ test('a copy of each meeting goes to a chosen folder, and earlier meetings on re
     await expect(page.getByTestId('auto-export-earlier-status')).toHaveText('Earlier meetings saved.')
     await expect(page.getByTestId('auto-export-earlier')).toHaveCount(0)
     expect(readdirSync(folder).filter((f) => f.endsWith('.md'))).toHaveLength(2)
+    // recordings stay out of the folder until asked for; asking offers the earlier meetings again
+    expect(readdirSync(folder).filter((f) => !f.endsWith('.md'))).toEqual([])
+    await expect(page.getByTestId('auto-export-audio-toggle')).toHaveAttribute('aria-checked', 'false')
+    await page.getByTestId('auto-export-audio-toggle').click()
+    await expect(page.getByTestId('auto-export-audio-toggle')).toHaveAttribute('aria-checked', 'true')
+    await expect(page.getByTestId('auto-export-earlier-save')).toBeVisible()
+    // the last answer's "saved" doesn't sit next to the new question
+    await expect(page.getByTestId('auto-export-earlier-status')).toHaveCount(0)
     await page.getByTestId('auto-export-toggle').click()
     await expect(page.getByTestId('auto-export-folder-row')).toHaveCount(0)
   } finally { await app.close() }

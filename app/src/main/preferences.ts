@@ -1,4 +1,5 @@
 import { BrowserWindow, ipcMain, nativeTheme } from 'electron'
+import { BETA_FEATURES, betaOn, isBetaKey, type BetaKey } from '../shared/beta'
 import { detectsMeetings, includesRecordingCredit, loadSettings, localeOf, recordingReminderOn, spokenSetting, stopsWhenCallEnds, updateSettings, visibilityOf, summaryLanguageSetting, transcriptionTimingSetting, summaryTimingSetting } from './settings'
 import { TRANSCRIPTION_TIMINGS, type TranscriptionTiming } from '../shared/types'
 import { systemLocale } from './locale'
@@ -7,7 +8,7 @@ import { firstRunPlan, missing, nudge } from '../shared/onboarding'
 import type { OnboardingPlan } from '../shared/types'
 import { cleanJargon } from '../shared/jargon'
 import { isLocale, setLanguage } from '../shared/i18n'
-import { SPOKEN, type Spoken } from '../shared/spoken'
+import { isSpoken, type Spoken } from '../shared/spoken'
 
 const isKind = (k: unknown): k is PermissionKind => PERMISSION_KINDS.includes(k as PermissionKind)
 
@@ -27,6 +28,8 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   detectionChanged?(on: boolean): void
   usedGranola?: boolean
   recordingPillChanged?(on: boolean): void
+  /** a beta feature was turned on or off (shared/beta.ts) */
+  betaChanged?(key: BetaKey, on: boolean): void
   /** the spoken language changed: the meeting being recorded follows it where it can */
   onSpoken?: (v: Spoken) => void
   /** the permissions this computer has (supportedKinds in platform.ts); a Mac has them all */
@@ -67,7 +70,7 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     // what the Mac says, so a change in System Settings shows here
     // locale: every window (main, card, widget) shows the interface language
     // language: the one picked ('' is the Mac's); locale: the one in use; systemLocale: the Mac's, for the picker
-    return { detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), waitForCharger: s.waitForCharger === true, hasBattery: !!d.battery?.has(), summaryTiming: summaryTimingSetting(s), includeRecordingCredit: includesRecordingCredit(s), keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
+    return { detectMeetingsAutomatically: detectsMeetings(s), theme: s.theme ?? 'system', openAtLogin: d.loginOn(s.openAtLogin), showInMenuBar: visible.showInMenuBar, showNextMeeting: s.showNextMeeting !== false, showRecordingPill: visible.showRecordingPill, appVisibility: !visible.showInMenuBar ? 'dock' : visible.showInDock ? 'both' : 'menu-bar', language: isLocale(s.language) ? s.language : '', locale: localeOf(s, systemLocale()), systemLocale: systemLocale(), myName: s.myName?.trim() || d.macName(), macName: d.macName(), stopWhenCallEnds: stopsWhenCallEnds(s), recordingReminder: recordingReminderOn(s), liveTranscript: transcriptionTimingSetting(s) === 'live', transcriptionTiming: transcriptionTimingSetting(s), waitForCharger: s.waitForCharger === true, hasBattery: !!d.battery?.has(), summaryTiming: summaryTimingSetting(s), includeRecordingCredit: includesRecordingCredit(s), beta: Object.fromEntries(BETA_FEATURES.map((f) => [f.key, betaOn(s, f.key)])) as Record<BetaKey, boolean>, keepRecordings: s.keepRecordings !== false, jargon: cleanJargon(s.jargon), spoken: spokenSetting(s), summaryLanguage: summaryLanguageSetting(s) }
   }
   // the battery check asks the system once at launch; Settings waits a moment for it rather than flicker the battery rows in
   const battery = d.battery
@@ -139,6 +142,12 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
   ipcMain.handle('settings:recording-credit', (_e, on: unknown) => {
     if (typeof on === 'boolean') updateSettings(d.file, { includeRecordingCredit: on ? undefined : false })
   })
+  // Settings → Beta: only the features there are, each off unless turned on (nothing is stored for off)
+  ipcMain.handle('settings:beta', (_e, key: unknown, on: unknown) => {
+    if (!isBetaKey(key) || typeof on !== 'boolean') return
+    updateSettings(d.file, { [key]: on ? true : undefined })
+    d.betaChanged?.(key, on)
+  })
   ipcMain.handle('settings:keep-recordings', (_e, on: unknown) => {
     if (typeof on !== 'boolean') return
     const s = loadSettings(d.file)
@@ -152,11 +161,11 @@ export function hookPreferences(d: { file: string; permissions: Permissions; ask
     return jargon
   }
   ipcMain.handle('settings:jargon', (_e, v: unknown) => setJargon(v))
-  // English only is the default, so only Multi-language is written down; true: saved
+  // English only is the default, so only Multi-language or another language is written down; true: saved
   const setSpoken = (v: unknown): boolean => {
-    if (!SPOKEN.includes(v as Spoken)) return false
-    updateSettings(d.file, { spoken: v === 'multi' ? 'multi' : undefined })
-    d.onSpoken?.(v as Spoken)
+    if (!isSpoken(v)) return false
+    updateSettings(d.file, { spoken: v === 'en' ? undefined : v })
+    d.onSpoken?.(v)
     return true
   }
   ipcMain.handle('settings:spoken', (_e, v: unknown) => { setSpoken(v) })

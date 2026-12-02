@@ -806,17 +806,18 @@ export class Store {
    * Chinese and Japanese have NOFOLDERS_P, so the search can't see their words: lines sharing pairs of their
    * characters come after, most pairs first.
    */
-  segmentHits(meetingId: string, question: string, limit = 200): number[] {
+  segmentHits(meetingId: string, question: string, limit = 200, speakers: string[] = []): number[] {
     const words = [...new Set(question.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 || CJK.test(w)))]
-    if (!words.length) return []
+    const bySpeaker = speakers.length ? ` AND s.speaker IN (${speakers.map(() => '?').join(',')})` : ''
+    if (!words.length) return speakers.length ? (this.db.prepare(`SELECT s.id FROM segments s WHERE s.meeting_id = ? AND s.hidden = 0${bySpeaker} ORDER BY s.start_ms, s.id LIMIT ?`).all(meetingId, ...speakers, limit) as Row[]).map(r => Number(r.id)) : []
     const found = (this.db.prepare(`SELECT s.id AS id FROM segments_fts JOIN segments s ON s.id = segments_fts.rowid
-      WHERE segments_fts MATCH ? AND s.meeting_id = ? AND s.hidden = 0 ORDER BY segments_fts.rank LIMIT ?`).all(words.map((w) => `"${w}"`).join(' OR '), meetingId, limit) as Row[])
+      WHERE segments_fts MATCH ? AND s.meeting_id = ? AND s.hidden = 0${bySpeaker} ORDER BY segments_fts.rank LIMIT ?`).all(words.map((w) => `"${w}"`).join(' OR '), meetingId, ...speakers, limit) as Row[])
       .map((r) => Number(r.id))
     const runs = question.match(CJK_RUNS) ?? []
     if (!runs.length) return found
     const pairs = pairsOf(runs)
     const seen = new Set(found)
-    const scored = (this.db.prepare('SELECT id, text FROM segments WHERE meeting_id = ? AND hidden = 0').all(meetingId) as Row[])
+    const scored = (this.db.prepare(`SELECT s.id, s.text FROM segments s WHERE s.meeting_id = ? AND s.hidden = 0${bySpeaker}`).all(meetingId, ...speakers) as Row[])
       .map((r) => ({ id: Number(r.id), n: pairs.filter((p) => String(r.text).includes(p)).length }))
       .filter((x) => x.n && !seen.has(x.id)).sort((a, b) => b.n - a.n)
     return [...found, ...scored.map((x) => x.id)].slice(0, limit)

@@ -1,4 +1,6 @@
 import { AUDIO_SPEAKER } from '../../shared/audioUpload'
+import { isMine, micVoice } from '../../shared/micVoice'
+import { spokenLanguageName, type Spoken } from '../../shared/spoken'
 import type { ContextChip } from '../../shared/askContext'
 import { toMarkdownFile } from '../../shared/exportNotes'
 import type { LibrarySource, StartResult } from '../../shared/types'
@@ -24,7 +26,7 @@ export type McpApp = {
   ask(question: string, chips: ContextChip[]): Promise<{ unavailable: 'model' | 'recording' } | { answer: string; sources: LibrarySource[]; stopped?: true }>
   comingUp(): Promise<{ status: CalendarStatus; events: CalEvent[] }>
   calendarDay(at: number): Promise<{ status: CalendarStatus; events: CalEvent[] }>
-  settings(): { myName: string; locale: string; spoken: 'en' | 'multi'; summaryLanguage: string; jargon: string[]; stopWhenCallEnds: boolean; keepRecordings: boolean; liveTranscript: boolean; transcriptionTiming: import('../../shared/types').TranscriptionTiming; waitForCharger: boolean; hasBattery: boolean; summaryTiming: import('../../shared/types').SummaryTiming }
+  settings(): { myName: string; locale: string; spoken: Spoken; summaryLanguage: string; jargon: string[]; stopWhenCallEnds: boolean; keepRecordings: boolean; liveTranscript: boolean; transcriptionTiming: import('../../shared/types').TranscriptionTiming; waitForCharger: boolean; hasBattery: boolean; summaryTiming: import('../../shared/types').SummaryTiming }
   /** the windows hear that meetings or folders changed */
   changed(what: 'meetings' | 'folders'): void
   /** a meeting came in from another app: shown, searched and read for Ask like one recorded here */
@@ -45,7 +47,7 @@ export type McpApp = {
   stopRecording(id: string): boolean
   recording(): Meeting | null
   setJargon(terms: string[]): string[]
-  setSpoken(v: 'en' | 'multi'): boolean
+  setSpoken(v: Spoken): boolean
   setSummaryLanguage(v: string): boolean
   setTranscriptionTiming(v: import('../../shared/types').TranscriptionTiming): boolean
   setSummaryTiming(v: import('../../shared/types').SummaryTiming): boolean
@@ -175,7 +177,7 @@ export function createMcp(d: McpDeps): Mcp {
     const f = s.state === 'pending' && s.folderId ? d.store.folder(s.folderId) : undefined
     return f ? { id: f.id, name: f.name } : null
   }
-  const who = (speaker: string | null, track: Track) => (speaker === AUDIO_SPEAKER ? 'Audio' : track === 'me' || speaker === 'me' ? d.me() || 'You' : speaker || 'Them')
+  const who = (speaker: string | null, track: Track) => (speaker === AUDIO_SPEAKER ? 'Audio' : speaker === 'me' || (track === 'me' && !micVoice({ track, speaker })) ? d.me() || 'You' : speaker || 'Them')
   const events = (r: { status: CalendarStatus; events: CalEvent[] }) => {
     if (!r.events.length && r.status !== 'granted') {
       return r.status === 'unsupported' ? 'Yogurt has no calendar on this computer. The person can add a calendar link in Yogurt: Settings, Calendars.'
@@ -216,7 +218,7 @@ export function createMcp(d: McpDeps): Mcp {
     async get_transcript(a) {
       const m = meetingOf(a.id)
       const lines = d.store.segments(m.id)
-      if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: s.track === 'me', text: s.text })), null, 2)
+      if (a.format === 'lines') return JSON.stringify(lines.map((s) => ({ start_ms: s.startMs, end_ms: s.endMs, speaker: who(s.speaker, s.track), is_me: isMine(s), text: s.text })), null, 2)
       return lines.map((s) => `[${clock(s.startMs)}] ${who(s.speaker, s.track)}: ${s.text}`).join('\n') || 'Nothing was transcribed in this meeting.'
     },
     async search(a) {
@@ -255,7 +257,7 @@ export function createMcp(d: McpDeps): Mcp {
     async get_settings() {
       const s = d.app.settings()
       return JSON.stringify({ my_name: s.myName, interface_language: s.locale,
-        spoken_language: s.spoken === 'multi' ? 'multi (any language, heard per meeting)' : 'en (English only)',
+        spoken_language: s.spoken === 'multi' ? 'multi (any language, heard per meeting)' : `${s.spoken} (${spokenLanguageName(s.spoken, 'en')} only)`,
         summary_language: s.summaryLanguage || "each meeting's own language", custom_words: s.jargon,
         stop_recording_when_call_ends: s.stopWhenCallEnds, keep_audio_recordings: s.keepRecordings, live_transcript: s.liveTranscript, transcription_timing: s.transcriptionTiming, wait_for_charger: s.waitForCharger, has_battery: s.hasBattery, summary_timing: s.summaryTiming }, null, 2)
     },

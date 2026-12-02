@@ -29,7 +29,7 @@ extraResources:
     to: vad
   # the Mac's menu bar icon (tray.ts reads it from Resources; @2x is picked up next to it)
   - { from: resources, to: ., filter: ["tray.png", "tray@2x.png", "tray-titled.png", "tray-titled@2x.png"] }
-  # licenses of things bundled or downloaded: fonts, whisper.cpp, Silero VAD, Parakeet (CC BY 4.0, with its credit), libopus, the native recorders' crates,
+  # licenses of things bundled or downloaded: fonts, whisper.cpp, Silero VAD, Parakeet and TitaNet (CC BY 4.0, with their credits), sherpa-onnx and ONNX Runtime, libopus, the native recorders' crates,
   # whisper-server's headers, animate-ui, the CUDA runtime and the echo canceller (webrtcaec3.js)
   - from: resources/licenses
     to: licenses
@@ -54,6 +54,10 @@ asarUnpack:
   # the notes model's engine loads native binaries; they can't run from inside the asar archive
   - "**/node_modules/node-llama-cpp/**"
   - "**/node_modules/@node-llama-cpp/**"
+  # telling voices apart after a meeting (src/main/voices): sherpa-onnx's addon and its onnxruntime libraries load
+  # from disk too. On a Mac they are signed with the app (every binary in the bundle is); on Windows as .node and .dll (signExts)
+  - "**/node_modules/sherpa-onnx-node/**"
+  - "**/node_modules/sherpa-onnx-*/**"
 mac:
   # a platform's files list replaces the one above, so it repeats it
   files:
@@ -62,6 +66,8 @@ mac:
     # this Mac build only needs the Apple Silicon engine binaries
     - "!**/node_modules/@node-llama-cpp/{linux,win,mac-x64}*/**"
     - "!**/node_modules/node-llama-cpp/bins/{linux,win,mac-x64}*/**"
+    # and only the Apple Silicon build of sherpa-onnx (telling speakers apart)
+    - "!**/node_modules/sherpa-onnx-{linux,win,darwin-x64}*/**"
   artifactName: Yogurt-mac-${arch}.${ext}
   target:
     - target: dmg
@@ -104,6 +110,7 @@ win:
     # this Windows build only needs the x64 Windows engine binaries
     - "!**/node_modules/@node-llama-cpp/{linux,mac,win-arm64}*/**"
     - "!**/node_modules/node-llama-cpp/bins/{linux,mac,win-arm64}*/**"
+    - "!**/node_modules/sherpa-onnx-{linux,darwin,win-arm64,win-ia32}*/**"
   # added to the extra resources above (unlike files, these merge): the word list for lowercase respelling (scripts/native.mjs; a Mac has its own)
   extraResources:
     - { from: resources/dict, to: dict }
@@ -135,6 +142,7 @@ linux:
     # this Linux build only needs the x64 Linux engine binaries
     - "!**/node_modules/@node-llama-cpp/{mac,win,linux-arm,linux-riscv}*/**"
     - "!**/node_modules/node-llama-cpp/bins/{mac,win,linux-arm,linux-riscv}*/**"
+    - "!**/node_modules/sherpa-onnx-{darwin,win,linux-arm64}*/**"
   # the default comes from the package name, which isn't a good file name
   executableName: yogurt
   # added to the extra resources above (unlike files, these merge): the word list for lowercase respelling (scripts/native.mjs; a Mac has its own)

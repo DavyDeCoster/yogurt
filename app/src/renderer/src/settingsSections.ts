@@ -1,6 +1,6 @@
 import { settingsSections } from '../../shared/routes'
 import { t } from '../../shared/i18n'
-import { AudioLines, Bell, Download, Link, SlidersHorizontal } from './components/Icons'
+import { AudioLines, Bell, Download, FlaskConical, Link, SlidersHorizontal } from './components/Icons'
 
 export const sections = {
   general: { label: () => t('General'), icon: SlidersHorizontal },
@@ -8,6 +8,8 @@ export const sections = {
   recording: { label: () => t('Recording & notes'), icon: AudioLines },
   connections: { label: () => t('Connections'), icon: Link },
   storage: { label: () => t('Storage & backup'), icon: Download },
+  // things still being worked on, each a switch (shared/beta.ts)
+  beta: { label: () => t('Beta'), icon: FlaskConical },
 }
 
 export function sectionFor(focus?: string) {

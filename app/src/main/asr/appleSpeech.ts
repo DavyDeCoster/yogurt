@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import type { Spoken } from '../../shared/spoken'
+import { isoOf, type Spoken } from '../../shared/spoken'
 
 /**
  * Apple's on-device speech (SpeechAnalyzer and SpeechTranscriber, macOS 26 on Apple Silicon) for the live words: it
@@ -52,21 +52,23 @@ export function pickSpeechLocale(o: { supported: string[]; detected?: string | n
 }
 
 /**
- * The locale for a new meeting under the spoken language picked: English only listens in English (the interface's region
- * when it is English, else the biggest), or not at all when the Mac has no English model; Multi-language is pickSpeechLocale.
+ * The locale for a new meeting under the spoken language picked: English only, or another language, listens in that one
+ * (the interface's region when it is that language, else the biggest), or not at all when the Mac has no model for it;
+ * Multi-language is pickSpeechLocale.
  */
 export function wantedSpeechLocale(o: { spoken: Spoken; supported: string[]; last?: string | null; ui: string }): string | null {
   if (o.spoken === 'multi') return pickSpeechLocale(o)
-  return pickSpeechLocale({ supported: o.supported.filter((l) => lang(l) === 'en'), detected: 'english', ui: o.ui })
+  const code = isoOf(o.spoken)
+  return pickSpeechLocale({ supported: o.supported.filter((l) => lang(l) === code), detected: code, ui: o.ui })
 }
 
-/** Apple may keep listening in this locale under the spoken language picked (a recording switched to English only) */
-export const speechFits = (spoken: Spoken, locale: string): boolean => spoken === 'multi' || lang(locale) === 'en'
+/** Apple may keep listening in this locale under the spoken language picked (a recording switched to another language) */
+export const speechFits = (spoken: Spoken, locale: string): boolean => spoken === 'multi' || lang(locale) === isoOf(spoken)
 
 /** whisper heard another language than the one Apple listens in: its words are not to be trusted for this meeting */
 export const speechDisagrees = (locale: string, detected: string | null | undefined): boolean => {
   const code = languageCode(detected)
-  return !!code && code !== lang(locale)
+  return !!code && isoOf(code) !== lang(locale)
 }
 
 export type SpeechLocales = { available: boolean; supported: string[]; installed: string[] }

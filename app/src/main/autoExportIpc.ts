@@ -10,16 +10,17 @@ import type { AutoExportState } from '../shared/types'
  * panel (tests name it with YOGURT_AUTO_EXPORT_PATH); the window only says on, off, change, open or save earlier ones.
  */
 export function hookAutoExport(d: { settingsFile: string; indexFile: string; store: Parameters<typeof createAutoExporter>[0]['store']
-  window: () => BrowserWindow | undefined; credit: () => boolean; busy: (id: string) => boolean; everyMs?: number }) {
+  window: () => BrowserWindow | undefined; credit: () => boolean; busy: (id: string) => boolean; audio: Parameters<typeof createAutoExporter>[0]['audio']; everyMs?: number }) {
   const settings = () => loadSettings(d.settingsFile)
   const send = (channel: string, payload: unknown) => { const w = d.window(); if (w && !w.isDestroyed()) w.webContents.send(channel, payload) }
   const exporter = createAutoExporter({ store: d.store, indexFile: d.indexFile, credit: d.credit, busy: d.busy,
+    audio: async (id) => (settings().autoExportAudio ? d.audio(id) : []),
     folder: () => { const s = settings(); return s.autoExport && s.autoExportFolder ? s.autoExportFolder : undefined },
     status: () => send('auto-export:state', state()) })
   const state = (): AutoExportState => {
     const s = settings()
     const on = !!s.autoExport && !!s.autoExportFolder
-    return { on, folder: s.autoExportFolder ?? null, failed: on && exporter.status().failed, offerEarlier: on && s.autoExportAsked !== s.autoExportFolder }
+    return { on, folder: s.autoExportFolder ?? null, failed: on && exporter.status().failed, offerEarlier: on && s.autoExportAsked !== s.autoExportFolder, audio: !!s.autoExportAudio }
   }
   const pick = async (): Promise<string | undefined> => {
     if (isFake()) return process.env.YOGURT_AUTO_EXPORT_PATH
@@ -28,8 +29,10 @@ export function hookAutoExport(d: { settingsFile: string; indexFile: string; sto
     const r = win ? await dialog.showOpenDialog(win, opts) : await dialog.showOpenDialog(opts)
     return r.canceled ? undefined : r.filePaths[0]
   }
+  /** the folder whose offer got "Not now" since Yogurt started: turning recordings on doesn't ask again */
+  let notNow: string | undefined
   // each time it's turned on or moved, earlier meetings are offered once
-  const use = (folder: string) => { updateSettings(d.settingsFile, { autoExport: true, autoExportFolder: folder, autoExportAsked: undefined }); exporter.start() }
+  const use = (folder: string) => { notNow = undefined; updateSettings(d.settingsFile, { autoExport: true, autoExportFolder: folder, autoExportAsked: undefined }); exporter.start() }
 
   ipcMain.handle('auto-export:get', state)
   // turning on without a folder asks for one first; cancelling leaves it off
@@ -37,6 +40,12 @@ export function hookAutoExport(d: { settingsFile: string; indexFile: string; sto
     if (on !== true) { updateSettings(d.settingsFile, { autoExport: undefined }); return state() }
     const folder = settings().autoExportFolder ?? await pick()
     if (folder) use(folder)
+    return state()
+  })
+  // earlier meetings are offered again, this time for their recordings, unless that was just turned down
+  ipcMain.handle('auto-export:audio', (_e, on: unknown) => {
+    const again = notNow === undefined || notNow !== settings().autoExportFolder
+    updateSettings(d.settingsFile, on === true ? { autoExportAudio: true, ...(again ? { autoExportAsked: undefined } : {}) } : { autoExportAudio: undefined })
     return state()
   })
   ipcMain.handle('auto-export:choose', async () => {
@@ -51,7 +60,7 @@ export function hookAutoExport(d: { settingsFile: string; indexFile: string; sto
   ipcMain.handle('auto-export:earlier', async (_e, save: unknown) => {
     const folder = settings().autoExportFolder
     if (folder) updateSettings(d.settingsFile, { autoExportAsked: folder })
-    if (save !== true) return { saved: 0, failed: false }
+    if (save !== true) { notNow = folder; return { saved: 0, failed: false } }
     return exporter.saveEarlier((done, total) => send('auto-export:progress', { done, total }))
   })
 

@@ -173,32 +173,55 @@ html.widget, .widget-pill[data-illustration] { --pill:#232326;--pill-ink:#F7F7FA
 .widget-details { position:absolute;left:0;right:0;top:0;z-index:2; }
 .widget-details>* { position:absolute;left:0;top:0;margin:0; }
 .widget-morph .widget-details>* { top:var(--row-center);transform:translateY(-50%); }
-.widget-details>.widget-brand { left:16px; }
-.widget-morph .widget-readout { left:12px; }
-.widget-morph[data-open=true] .widget-readout { left:auto;right:46px; }
-.widget-readout { display:flex;align-items:center;gap:12px;width:max-content;direction:ltr; }
-/* The resting recorder in the first-run call. Only the native window morphs on hover. */
+.widget-morph .widget-readout { left:12px;right:13.5px;padding-left:0; }
+.widget-morph[data-open=true] .widget-readout { right:46px;padding-left:4px; }
+.widget-readout { display:flex;align-items:center;direction:ltr; }
+.widget-readout>* { flex:none; }
+.widget-brand { margin-right:auto; }
+.widget-brand svg { transform-origin:left center;transform:scale(calc(20 / 24)); }
+.widget-pill[data-open=true] .widget-brand svg { transform:scale(.75); }
+.widget-readout>:not(:first-child):not(.widget-time):not(.widget-mic-status) { margin-left:12px; }
+/* The resting recorder in the first-run call uses the same compact row. */
 .widget-pill[data-illustration] { width:max-content;border-radius:10px;color:var(--pill-ink);direction:ltr; }
-.widget-pill[data-illustration] .widget-details { position:static;display:flex;align-items:center;gap:12px;height:40px;padding:0 12px; }
-.widget-pill[data-illustration] .widget-details>* { position:static; }
+.widget-pill[data-illustration] .widget-details { position:static;height:40px;padding:0 13.5px 0 12px; }
+.widget-pill[data-illustration] .widget-details>* { position:static;height:100%; }
+/* Match the half-pixel flex space in the native 79px pill. */
+.widget-pill[data-illustration] .widget-brand { margin-right:.5px; }
+.widget-pill[data-illustration] [data-testid=widget-wave] { margin-left:12px; }
 .widget-mic { position:absolute;z-index:2;right:9px;top:var(--row-center);transform:translateY(-50%);display:grid;place-items:center;width:28px;height:28px;border-radius:5px;color:var(--pill-ink); }
 .widget-mic[aria-busy=true] { opacity:.55; }
 .widget-mic:hover { background:#FFFFFF14; }
 .widget-mic:focus-visible { outline:2px solid var(--pill-accent); }
 .widget-mic[aria-pressed=true] { color:#FF797C;background:#FF5E661A; }
-.widget-mic-status { height:24px;display:flex;align-items:center;border-left:1px solid var(--widget-line);padding-left:12px; }
-.widget-mic-off { display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:#E5484D;background:rgba(229,72,77,.14); }
+.widget-mic-status { flex-shrink:0;width:37px;margin-left:12px;overflow:hidden;height:24px;display:flex;align-items:center;border-left:1px solid var(--widget-line);padding-left:12px; }
+.widget-mic-off { flex:none;display:grid;place-items:center;width:24px;height:24px;border-radius:7px;color:#E5484D;background:rgba(229,72,77,.14); }
 .mic-feedback { margin:6px auto;font-size:13px;text-align:center; }
 .mic-pending-status { position:absolute;z-index:2;margin:0;font-size:12px;line-height:18px;pointer-events:none; }
 .widget-preview > .mic-pending-status { top:-36px;left:44px;right:125px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap; }
 .note-footer > .mic-pending-status { bottom:100%;inset-inline:0;width:fit-content;max-width:100%;margin:auto;padding:2px 8px;border-radius:4px;background:var(--bg); }
-.widget-time { white-space:nowrap;font-size:10px;font-weight:500;font-variant-numeric:tabular-nums;text-box:trim-both cap alphabetic;line-height:15px;opacity:.8; }
-.widget-preview { position:absolute;inset:52px 0 0;display:flex;flex-direction:column;padding:0 4px 12px 12px;color:var(--pill-ink);font-size:14px;line-height:21px;cursor:default; }
-/* Keep the transcript mounted, but hide it on the same frame as the compact pill. */
-.widget-preview[aria-hidden=true] { visibility:hidden;pointer-events:none; }
+.widget-time { width:0;overflow:hidden;margin-left:0;white-space:nowrap;font-size:10px;font-weight:500;font-variant-numeric:tabular-nums;text-box:trim-both cap alphabetic;line-height:15px;opacity:0; }
+.widget-pill[data-open=true] .widget-time { width:var(--time-width);margin-left:12px;opacity:.8; }
+.widget-pill[data-open=true] .widget-mic-status { width:0;margin-left:0;padding-left:0;border-left-width:0;opacity:0; }
+.widget-mic-control { opacity:0;visibility:hidden;pointer-events:none; }
+.widget-pill[data-open=true] .widget-mic-control { opacity:1;visibility:visible;pointer-events:auto; }
+.widget-preview { position:absolute;inset:52px auto auto 0;width:var(--preview-width);height:var(--preview-height);display:flex;flex-direction:column;padding:0 4px 12px 12px;color:var(--pill-ink);font-size:14px;line-height:21px;cursor:default; }
+/* Keep the transcript mounted at its opened size throughout the morph. */
+.widget-preview[aria-hidden=true] { opacity:0;visibility:hidden;pointer-events:none; }
 .widget-preview[aria-hidden=true] * { animation-play-state:paused !important; }
 @media (prefers-reduced-motion:no-preference) {
   .widget-preview[aria-hidden=false] { animation:motion-fade var(--dur-micro) var(--ease-out); }
+}
+@media (prefers-reduced-motion:no-preference) {
+  .widget-morph[data-ready=true] { transition:left var(--widget-duration) var(--widget-ease),top var(--widget-duration) var(--widget-ease),width var(--widget-duration) var(--widget-ease),height var(--widget-duration) var(--widget-ease),border-radius var(--widget-duration) var(--widget-ease); }
+  .widget-morph { --widget-duration:var(--dur-base);--widget-ease:var(--ease-out); }
+  .widget-morph[data-open=true] { --widget-duration:var(--dur-surface);--widget-ease:var(--ease-soft); }
+  .widget-morph .widget-readout { transition:top var(--widget-duration) var(--widget-ease),right var(--widget-duration) var(--widget-ease),padding-left var(--widget-duration) var(--widget-ease); }
+  .widget-morph .widget-brand svg { transition:transform var(--widget-duration) var(--widget-ease); }
+  .widget-morph .widget-time { transition:width var(--widget-duration) var(--widget-ease),margin-left var(--widget-duration) var(--widget-ease),opacity var(--widget-duration) var(--widget-ease); }
+  .widget-morph .widget-mic-status { transition:width var(--widget-duration) var(--widget-ease),margin-left var(--widget-duration) var(--widget-ease),padding-left var(--widget-duration) var(--widget-ease),border-left-width var(--widget-duration) var(--widget-ease),opacity var(--widget-duration) var(--widget-ease); }
+  .widget-morph .widget-mic { transition:top var(--widget-duration) var(--widget-ease); }
+  .widget-morph .widget-preview,.widget-mic-control { transition:opacity var(--dur-micro) var(--ease-out),visibility 0s var(--dur-base); }
+  .widget-morph[data-open=true] .widget-preview,.widget-pill[data-open=true] .widget-mic-control { transition-delay:0s; }
 }
 .recording-wave { flex:none;overflow:visible; }
 .recording-wave line { transform-origin:center;transform-box:view-box; }
@@ -502,7 +525,7 @@ html.widget, .widget-pill[data-illustration] { --pill:#232326;--pill-ink:#F7F7FA
 .inline-error>span { flex:1 1 auto;min-width:0;overflow-wrap:anywhere; }
 .inline-error-actions { display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;max-width:100%;margin-inline-start:auto; }
 .inline-error>.workspace-button { margin-inline-start:auto; }
-.player-read-error a.text-action { min-height:24px;text-decoration:underline;text-underline-offset:3px; }
+.player-read-error a.text-action,.settings-description .text-action { min-height:24px;text-decoration:underline;text-underline-offset:3px; }
 .inline-error.player-read-error { flex-wrap:wrap;gap:8px;padding:4px 10px;border:0;background:transparent;font-size:12px;line-height:18px; }
 .transcript-player-dock:has(.player-read-error) { inset-inline:max(16px, calc((100% - 520px)/2)); }
 .player-read-error .inline-error-actions>.workspace-icon { margin-inline-start:0; }
@@ -894,8 +917,8 @@ html:not(.widget) button:focus-visible, html:not(.widget) input:focus-visible { 
 .loading-mask :is(.settings-label,.settings-description,.settings-permission-label) { position:relative;color:transparent!important; }
 .loading-mask :is(.settings-label,.settings-description,.settings-permission-label)::after { content:"";position:absolute;inset-inline-start:0;top:5px;width:min(75%,260px);height:10px;border-radius:4px;background:var(--control); }
 .loading-mask .settings-description::after { width:min(85%,300px);height:8px;top:6px; }
-.loading-mask :is(.settings-toggle,.settings-select,.settings-name-field,.settings-action,.settings-spoken,.settings-jargon-field) { color:transparent!important;background:var(--control)!important;border-color:transparent!important;box-shadow:none!important; }
-.loading-mask :is(.settings-toggle,.settings-action,.settings-spoken,.settings-jargon-field)>*,.loading-mask .settings-select-wrap>svg,.loading-mask .settings-permission-icon>*,.loading-mask .settings-permission-status { visibility:hidden; }
+.loading-mask :is(.settings-toggle,.settings-select,.settings-name-field,.settings-action,.settings-jargon-field) { color:transparent!important;background:var(--control)!important;border-color:transparent!important;box-shadow:none!important; }
+.loading-mask :is(.settings-toggle,.settings-action,.settings-jargon-field)>*,.loading-mask .settings-select-wrap>svg,.loading-mask .settings-permission-icon>*,.loading-mask .settings-permission-status { visibility:hidden; }
 .loading-mask .settings-select { pointer-events:none; }
 @keyframes loading-in { from { opacity:0; } to { opacity:1; } }
 @keyframes loading-out { from { opacity:1; } to { opacity:0; } }
@@ -1118,3 +1141,6 @@ button.primary:disabled { background:var(--control);border-color:transparent;box
 .folder-meeting-choice:has(:disabled) { cursor:default; }
 .folder-meeting-choice:focus-within { background:var(--selected); }
 @media (hover:hover) { .folder-meeting-choice:hover:has(:enabled) { background:var(--control-hover); } }
+
+/* Settings → Beta: the line that says what the section is, above its switches */
+.settings-beta-intro { padding-inline:2px;margin-block-end:10px; }

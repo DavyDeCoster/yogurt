@@ -18,7 +18,7 @@ import { casual as hant } from 'chrono-node/zh/hant'
 import type { ParsedComponents } from 'chrono-node'
 import type { Person } from './types'
 export type SearchDate = { start: number; end: number }
-export type SearchOptions = { now?: Date; locale?: string; language?: string; people?: Person[] }
+export type SearchOptions = { now?: Date; locale?: string; language?: string; people?: Person[]; since?: boolean }
 const stopWords = new Set(['with', 'about', 'from', 'on', 'the', 'a', 'and', 'meeting'])
 export const searchWords = (text: string) => text.toLocaleLowerCase().split(/[^\p{L}\p{N}]+/u).filter(w => w && !stopWords.has(w))
 const parsers: Record<string, Chrono> = { en, de, fr, ja, pt, nl, ru, es, uk, it, sv, fi, vi, id, ar, 'zh-cn': hans, 'zh-tw': hant }
@@ -28,7 +28,7 @@ const dayFirstEn = en.clone()
 dayFirstEn.parsers = en.parsers.map((p, i) => 'shouldSkipYearLikeDate' in p ? p : GB.parsers[i])
 
 /** Calendar boundaries use local dates, including days that are not 24 hours long. */
-export function parseSearchQuery(query: string, { now = new Date(), locale = new Intl.DateTimeFormat().resolvedOptions().locale, language = locale }: SearchOptions = {}) {
+export function parseSearchQuery(query: string, { now = new Date(), locale = new Intl.DateTimeFormat().resolvedOptions().locale, language = locale, since: allowSince = false }: SearchOptions = {}) {
   let jumpAt: number | undefined
   let date: SearchDate | undefined
   let dateSpan: { start: number; end: number } | undefined
@@ -70,16 +70,18 @@ export function parseSearchQuery(query: string, { now = new Date(), locale = new
       const start = midnight(result.start), last = midnight(result.end ?? result.start)
       const span = { start: result.index, end: result.index + result.text.trimEnd().length }
       const before = query.slice(0, span.start)
+      const since = allowSince ? /\bsince\s+$/i.exec(before) : null
       const monthOnly = result.start.isCertain('month') && !result.start.isCertain('day')
       const weekdayOnly = result.start.isCertain('weekday') && !result.start.isCertain('day')
       const inMonth = /\bin\s+$/i.exec(before)
       if (monthOnly) {
-        if (!inMonth || result.end) continue
-        span.start = inMonth.index
+        if ((!inMonth && !since) || result.end) continue
+        span.start = (inMonth ?? since)!.index
       } else if (weekdayOnly) {
         // A bare weekday within other words may be a title; standalone weekdays and explicit modifiers are dates.
         const on = /\bon\s+$/i.exec(before)
-        if (on) span.start = on.index
+        if (since) span.start = since.index
+        else if (on) span.start = on.index
         else if (/^\p{L}+\.?$/u.test(result.text.trim()) && query.trim() !== result.text.trim()) continue
         if (start > day() && !/\b(next|this)\b/i.test(result.text)) {
           start.setDate(start.getDate() - 7); last.setDate(last.getDate() - 7)
@@ -101,7 +103,8 @@ export function parseSearchQuery(query: string, { now = new Date(), locale = new
         const from = /\bfrom\s+$/i.exec(before)
         if (from) span.start = from.index
       }
-      const end = monthOnly ? new Date(start.getFullYear(), start.getMonth() + 1, 1)
+      if (since) span.start = since.index
+      const end = since ? day(1) : monthOnly ? new Date(start.getFullYear(), start.getMonth() + 1, 1)
         : new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1)
       consume(span, start, end, calendarStart)
       if (date) break

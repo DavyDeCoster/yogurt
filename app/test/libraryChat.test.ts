@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it } from 'vitest'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { openStore, type Store } from '../src/main/store'
@@ -45,7 +45,7 @@ async function rig(o: { llm?: Partial<Llm>; queue?: ReturnType<typeof createQueu
   }
   const views: ConversationView[] = []
   const lists: unknown[] = []
-  const deps = { store, library, indexer, embedder, queue, model: { llm: async () => llm }, send: (v: ConversationView) => { views.push(v) }, sendList: (l: unknown) => { lists.push(l) }, waitsForMeeting: () => false, waitsForModel: o.waitsForModel ?? (() => false), warmAllowed: o.warmAllowed, now: () => now }
+  const deps = { betaEnabled: () => true, store, library, indexer, embedder, queue, model: { llm: async () => llm }, send: (v: ConversationView) => { views.push(v) }, sendList: (l: unknown) => { lists.push(l) }, waitsForMeeting: () => false, waitsForModel: o.waitsForModel ?? (() => false), warmAllowed: o.warmAllowed, now: () => now }
   const chats = hookConversations(deps)
   return { store, library, chats, prompts, read, views, lists, meeting: m, deps, file: join(d, 'yogurt.db') }
 }
@@ -416,4 +416,216 @@ describe('one question from another app (askOnce)', () => {
     const got = await t.chats.askOnce('What did Tarun say?', [], { timeoutMs: 50 })
     expect(got).toMatchObject({ answer: 'Twenty', stopped: true })
   })
+})
+
+describe('regenerating an answer', () => {
+  it('replaces an earlier answer in place, keeping its scope, later turns and the draft', async () => {
+    let answer = 'Original answer.'
+    const t = await rig({ llm: { chat: async (prompt, token) => { t.prompts.push(prompt); token(answer); return answer } } })
+    const id = t.library.current([{ kind: 'meeting', id: t.meeting.id }])
+    await t.chats.ask(id, 'Original question?').done
+    t.chats.removeContext(id, { kind: 'meeting', id: t.meeting.id })
+    await t.chats.ask(id, 'Later question?').done
+    const before = t.chats.view(id)!
+    t.chats.context(id, [{ kind: 'meeting', id: t.meeting.id }])
+    t.chats.draft(id, 'Keep my draft')
+    const draftChips = t.chats.view(id)!.draftChips
+    answer = 'Replacement answer.'
+    await t.chats.regenerate(id, before.turns[0].id).done
+    const after = t.chats.view(id)!
+    expect(after.turns).toHaveLength(2)
+    expect(after.turns[0]).toMatchObject({ ...before.turns[0], answer, status: 'done' })
+    expect(after.turns[1]).toEqual(before.turns[1])
+    expect(after).toMatchObject({ draft: 'Keep my draft', chips: before.chips, draftChips })
+    expect(t.prompts.at(-1)).toContain('Twenty dollars a seat')
+    expect(t.prompts.at(-1)).not.toContain('Later question?')
+    expect(t.prompts.at(-1)).not.toContain('Original answer.')
+    expect(hookConversations(t.deps).view(id)!.turns.map(({ id, question, answer, scope }) => ({ id, question, answer, scope }))).toEqual(after.turns.map(({ id, question, answer, scope }) => ({ id, question, answer, scope })))
+  })
+
+  it('rejects regeneration during a queued or streaming answer, including on another turn', async () => {
+    let release!: () => void
+    const t = await rig()
+    const first = t.chats.ask(null, 'First?'); await first.done
+    const turn = t.chats.view(first.id)!.turns[0]
+    const original = await t.deps.model.llm()
+    original.chat = async (_prompt, token) => { token('Working'); await new Promise<void>(r => { release = r }); return 'Done' }
+    const next = t.chats.ask(first.id, 'Second?')
+    expect(() => t.chats.regenerate(first.id, turn.id)).toThrow('already running')
+    await expect.poll(() => !!release).toBe(true)
+    expect(() => t.chats.regenerate(first.id, turn.id)).toThrow('already running')
+    release(); await next.done
+    expect(t.chats.view(first.id)!.turns[0]).toEqual(turn)
+    expect(() => t.chats.regenerate(first.id, -1)).toThrow('Turn not found')
+    const other = t.library.current([], true)
+    expect(() => t.chats.regenerate(other, turn.id)).toThrow('Turn not found')
+  })
+
+  it('keeps the original answer on failure and retries a failed answer at the same ID', async () => {
+    let fail = false
+    const t = await rig({ llm: { chat: async () => { if (fail) throw new Error('regeneration failed'); return 'Saved answer [1].' } } })
+    const first = t.chats.ask(null, 'Question?'); await first.done
+    const before = t.chats.view(first.id)!.turns[0]
+    fail = true
+    await t.chats.regenerate(first.id, before.id).done
+    expect(t.chats.view(first.id)!.turns[0]).toMatchObject({ ...before, status: 'failed' })
+    expect(hookConversations(t.deps).view(first.id)!.turns[0]).toEqual(before)
+    fail = false
+    await t.chats.regenerate(first.id, before.id).done
+    expect(t.chats.view(first.id)!.turns).toEqual([before])
+    fail = true
+    const failed = t.chats.ask(null, 'Initially fails?'); await failed.done
+    const failedId = t.chats.view(failed.id)!.turns[0].id
+    fail = false
+    await t.chats.regenerate(failed.id, failedId).done
+    expect(t.library.turns(failed.id)).toMatchObject([{ id: failedId, question: 'Initially fails?', answer: 'Saved answer [1].' }])
+  })
+})
+
+it('cancelling regeneration retains the previous answer in memory and on disk', async () => {
+  const t = await rig()
+  const first = t.chats.ask(null, 'Question?'); await first.done
+  const before = t.chats.view(first.id)!.turns[0]
+  let release!: () => void
+  const llm = await t.deps.model.llm()
+  llm.chat = async (_prompt, token) => { token('Partial replacement'); await new Promise<void>(r => { release = r }); return 'New' }
+  const redo = t.chats.regenerate(first.id, before.id)
+  await expect.poll(() => !!release).toBe(true)
+  t.chats.stop(first.id); release(); await redo.done
+  expect(t.chats.view(first.id)!.turns[0]).toMatchObject({ ...before, status: 'stopped' })
+  expect(t.library.turns(first.id)[0]).toMatchObject({ id: before.id, answer: before.answer, stopped: true })
+})
+
+// The same patch runs before and after Y466 adds the agent implementation.
+it.skipIf(!existsSync(new URL('../src/main/library/agent.ts', import.meta.url)))('regenerates through the agent with the saved scope and retains its previous steps on failure', async () => {
+  const t = await rig()
+  t.store.setNotes(t.meeting.id, { enhanced: 'Twenty dollars a seat is our price.' })
+  let answer = 'Original price is twenty dollars [1].', fail = false, calls = 0
+  const histories: string[] = []
+  const deps = { ...t.deps, agentEnabled: () => true, model: { llm: async () => ({
+    ...await t.deps.model.llm(), chat: async () => { throw new Error('Must use the agent') },
+    agent: async (req: { history: any[] }, token: (text: string) => void) => {
+      calls++; histories.push(JSON.stringify(req.history))
+      if (fail) throw new Error('Agent failed')
+      token(answer)
+      return { text: answer, history: req.history, calls: [], read: 1, written: 1 }
+    },
+  }) } }
+  const chats = hookConversations(deps)
+  const id = t.library.current([{ kind: 'meeting', id: t.meeting.id }])
+  await chats.ask(id, 'What was decided?').done
+  expect(calls).toBeGreaterThan(0)
+  const before = chats.view(id)!.turns[0]
+  expect(before.status).toBe('done')
+  chats.removeContext(id, { kind: 'meeting', id: t.meeting.id })
+  chats.draft(id, 'Keep my draft')
+  answer = 'Replacement price is twenty dollars [1].'
+  await chats.regenerate(id, before.id).done
+  const replaced = chats.view(id)!.turns[0]
+  expect(replaced).toMatchObject({ id: before.id, question: before.question, scope: before.scope, answer, status: 'done' })
+  expect(replaced.sources.map(source => source.meetingId)).toEqual([t.meeting.id])
+  expect(histories.at(-1)).not.toContain('Original price')
+  expect(chats.view(id)).toMatchObject({ chips: [], draft: 'Keep my draft' })
+  const saved = t.library.turns(id)[0]
+  fail = true
+  await chats.regenerate(id, before.id).done
+  expect(chats.view(id)!.turns).toEqual([{ ...replaced, status: 'failed' }])
+  expect(t.library.turns(id)).toEqual([saved])
+})
+
+it('streams one stable activity row per call and reloads its recorded duration and meeting target', async () => {
+  let turns = 0, stamp = now
+  const t = await rig({ llm: { agent: async request => {
+    if (++turns === 1) return { history: request.history, text: '', calls: [{ name: 'search_words', args: { words: 'price' } }], read: 1, written: 1 }
+    stamp += 4200
+    return { history: request.history, text: 'It is twenty dollars a seat. [1]', calls: [], read: 1, written: 1 }
+  } } })
+  const deps = { ...t.deps, agentEnabled: () => true, now: () => stamp }
+  const chats = hookConversations(deps)
+  const { id, done } = chats.ask(null, 'What was the price?')
+  await done
+  const turn = chats.view(id)!.turns[0]
+  expect(turn.status).toBe('done')
+  const calls = turn.steps!.filter(step => step.call)
+  expect(calls).toHaveLength(1)
+  expect(calls[0]).toMatchObject({ call: { id: '1', name: 'search_words', status: 'done', query: 'price', needsApproval: false }, meetings: [{ meetingId: t.meeting.id, title: t.meeting.title }] })
+  expect(calls[0].call!.durationMs).toBeGreaterThanOrEqual(0)
+  expect(t.views.some(view => view.turns[0]?.steps?.some(step => step.call?.id === '1' && step.call.status === 'running'))).toBe(true)
+  expect(turn.steps![0].runDurationMs).toBe(4200)
+  const reloaded = hookConversations(deps).view(id)!.turns[0]
+  expect(reloaded.steps).toEqual(turn.steps)
+  expect(reloaded.status).toBe('done')
+})
+
+it('settles and saves a stopped activity immediately without letting late tool events change it', async () => {
+  const t = await rig({ llm: { agent: async request => ({ history: request.history, text: '', calls: [{ name: 'search_words', args: { words: 'price' } }], read: 1, written: 1 }) } })
+  const chats = hookConversations({ ...t.deps, agentEnabled: () => true, send(view) {
+    t.views.push(view)
+    if (view.turns[0]?.steps?.some(step => step.call?.status === 'running')) chats.stop(view.id)
+  } })
+  const { id, done } = chats.ask(null, 'What was the price?')
+  await done
+  const turn = chats.view(id)!.turns[0]
+  expect(turn.status).toBe('stopped')
+  expect(turn.steps!.filter(step => step.call)).toMatchObject([{ call: { id: '1', status: 'cancelled' } }])
+  expect(turn.steps![0].runDurationMs).toBeGreaterThanOrEqual(0)
+  const settled = JSON.stringify(turn.steps)
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(JSON.stringify(chats.view(id)!.turns[0].steps)).toBe(settled)
+  expect(t.library.turns(id)[0].steps).toEqual(turn.steps)
+})
+
+it('retains the previous agent answer and its recorded activity when regeneration is cancelled', async () => {
+  const t = await rig()
+  t.store.setNotes(t.meeting.id, { enhanced: 'Twenty dollars a seat is our price.' })
+  let stamp = now, hold = false, release: (() => void) | undefined
+  const deps = { ...t.deps, now: () => stamp, agentEnabled: () => true, model: { llm: async () => ({
+    ...await t.deps.model.llm(),
+    agent: async (request: { history: any[] }) => {
+      if (hold) await new Promise<void>(resolve => { release = resolve })
+      stamp += 100
+      return { text: 'The price is twenty dollars. [1]', history: request.history, calls: [], read: 1, written: 1 }
+    },
+  }) } }
+  const chats = hookConversations(deps)
+  const id = t.library.current([{ kind: 'meeting', id: t.meeting.id }])
+  await chats.ask(id, 'What was decided?').done
+  const before = chats.view(id)!.turns[0]
+  expect(before.steps![0].runDurationMs).toBe(100)
+  hold = true
+  const redo = chats.regenerate(id, before.id)
+  await expect.poll(() => !!release).toBe(true)
+  stamp += 1000
+  chats.stop(id)
+  await redo.done
+  expect(chats.view(id)!.turns[0]).toEqual({ ...before, status: 'stopped' })
+  expect(t.library.turns(id)[0]).toMatchObject({ answer: before.answer, steps: before.steps, stopped: true })
+  release!()
+  await new Promise(resolve => setTimeout(resolve, 20))
+  expect(chats.view(id)!.turns[0]).toEqual({ ...before, status: 'stopped' })
+})
+
+
+it('keeps the elapsed origin across model loading, completed reads and generation', async () => {
+  let stamp = now, release!: () => void
+  const t = await rig()
+  t.store.setNotes(t.meeting.id, { enhanced: 'The price is twenty dollars.' })
+  const deps = { ...t.deps, now: () => stamp, agentEnabled: () => true, model: { needsLoad: () => true, llm: async () => {
+    stamp += 2000
+    return { ...await t.deps.model.llm(), agent: async (request: { history: any[] }) => {
+      await new Promise<void>(resolve => { release = resolve })
+      return { text: 'The price is twenty dollars. [1]', history: request.history, calls: [], read: 1, written: 1 }
+    } }
+  } } }
+  const chats = hookConversations(deps)
+  const id = t.library.current([{ kind: 'meeting', id: t.meeting.id }])
+  const job = chats.ask(id, 'What was decided?')
+  await expect.poll(() => !!release).toBe(true)
+  const live = chats.view(id)!.turns[0]
+  expect(live).toMatchObject({ status: 'answering', answer: '', startedAt: now, step: { kind: 'thinking' } })
+  expect(live.steps!.some(step => step.kind === 'summary')).toBe(true)
+  stamp += 5000; release(); await job.done
+  const done = chats.view(id)!.turns[0]
+  expect(done.startedAt).toBeUndefined()
+  expect(done.steps![0].runDurationMs).toBe(7000)
 })

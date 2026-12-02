@@ -1,5 +1,5 @@
 import { utilityProcess, type UtilityProcess } from 'electron'
-import { outOfGraphicsMemory, type EngineEvent, type EngineMessage, type EngineRequest } from '../shared/engine-protocol'
+import { CANCEL_MODEL, outOfGraphicsMemory, type EngineEvent, type EngineMessage, type EngineRequest } from '../shared/engine-protocol'
 export { outOfGraphicsMemory }
 import type { GpuProbe } from './hardware'
 
@@ -49,10 +49,11 @@ export const backendOrder = (platform: string, env: Record<string, string | unde
 export type ChatRequest = { messages: EngineMessage[]; maxTokens?: number; thoughtBudget?: number; /** instead of the family's sampling temperature */ temperature?: number }
 
 export interface Engine {
-  load(modelPath: string, contextSize: number, minContext: number): Promise<{ contextSize: number }>
+  load(modelPath: string, contextSize: number, minContext: number, signal?: AbortSignal): Promise<{ contextSize: number }>
   unload(): Promise<void>
-  count(texts: string[]): Promise<number[]>
+  count(texts: string[], signal?: AbortSignal): Promise<number[]>
   chat(req: ChatRequest, onToken: (text: string) => void, signal?: AbortSignal): Promise<string>
+  agent?(req: import('./library/agent').AgentRequest, onToken: (text: string) => void, signal?: AbortSignal): Promise<import('./library/agent').AgentResponse>
   /** reads messages in without answering, the last one as the start of a prompt to come (tokens read) */
   preload(messages: EngineMessage[], signal?: AbortSignal): Promise<number>
   /** each text as the embedding model's vector (loaded on first use, kept until unloadEmbed) */
@@ -213,12 +214,20 @@ export class UtilityEngine implements Engine {
     return (this.proc = proc)
   }
 
-  private call<T>(req: Req, onToken?: (t: string) => void): { id: number; done: Promise<T> } {
+  private call<T>(req: Req, onToken?: (t: string) => void, signal?: AbortSignal): { id: number; done: Promise<T> } {
     const id = this.nextId++
+    if (signal?.aborted) return { id, done: Promise.reject(new Error('Stopped')) }
     const model = req.type === 'load', load = model || req.type === 'probe'
     const done = new Promise<T>((resolve, reject) => this.pending.set(id, { resolve: resolve as (v: unknown) => void, reject, onToken, ...(load ? { load, model } : {}) }))
     this.ensure().postMessage({ ...req, id })
-    return { id, done }
+    // Native evaluation may not yield to an abort message; stopping its process releases the model too.
+    const abort = () => {
+      if (!this.pending.has(id)) return
+      if (signal?.reason === CANCEL_MODEL || req.type === 'load' || req.type === 'count') this.drop(() => new Error('Stopped'))
+      else this.call({ type: 'abort', targetId: id }).done.catch(() => {})
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    return { id, done: signal ? done.finally(() => signal.removeEventListener('abort', abort)) : done }
   }
 
   /**
@@ -252,12 +261,12 @@ export class UtilityEngine implements Engine {
     this.watch(id, 'checking the graphics', this.limits.probeMs, this.limits.probeMs)
     return done
   }
-  load(modelPath: string, contextSize: number, minContext: number) {
+  load(modelPath: string, contextSize: number, minContext: number, signal?: AbortSignal) {
     const model = this.model = fileName(modelPath)
     this.onCard = undefined
     const cap = this.capFor(model)
     console.info('NOTES', `loading the notes model ${model}${this.opts.gpuFallback ? (this.cpuOnly || cap === 0 ? ' without the graphics card' : ` (graphics card allowed${cap ? `, at most ${cap} layers: it ran out of memory with more` : ''})`) : ''}`)
-    const { id, done } = this.call<{ contextSize: number; gpu?: string | false; gpuLayers?: number }>({ type: 'load', modelPath, contextSize, minContext, ...(cap !== undefined ? { gpuLayers: cap } : {}) })
+    const { id, done } = this.call<{ contextSize: number; gpu?: string | false; gpuLayers?: number }>({ type: 'load', modelPath, contextSize, minContext, ...(cap !== undefined ? { gpuLayers: cap } : {}) }, undefined, signal)
     this.watch(id, 'loading the model', this.limits.loadMs, this.limits.cpuLoadMs)
     return done.then((r) => {
       if (this.model === model && r.gpu !== undefined) this.onCard = { model, layers: r.gpu ? r.gpuLayers ?? 0 : 0 }
@@ -266,20 +275,24 @@ export class UtilityEngine implements Engine {
     })
   }
   async unload() { if (this.proc) await this.call({ type: 'unload' }).done }
-  count(texts: string[]) { return this.call<number[]>({ type: 'count', texts }).done }
+  count(texts: string[], signal?: AbortSignal) { return this.call<number[]>({ type: 'count', texts }, undefined, signal).done }
   chat(req: ChatRequest, onToken: (text: string) => void, signal?: AbortSignal) {
     if (signal?.aborted) return Promise.reject(new Error('Stopped'))
-    const { id, done } = this.call<string>({ type: 'chat', messages: req.messages, thoughtBudget: req.thoughtBudget ?? 0, ...(req.maxTokens ? { maxTokens: req.maxTokens } : {}), ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) }, onToken)
+    const { id, done } = this.call<string>({ type: 'chat', messages: req.messages, thoughtBudget: req.thoughtBudget ?? 0, ...(req.maxTokens ? { maxTokens: req.maxTokens } : {}), ...(req.temperature !== undefined ? { temperature: req.temperature } : {}) }, onToken, signal)
     // the first word: reading the prompt in comes before it
     this.watch(id, 'the first word', this.limits.firstTokenMs, this.limits.cpuFirstTokenMs)
-    signal?.addEventListener('abort', () => { this.call({ type: 'abort', targetId: id }).done.catch(() => {}) }, { once: true })
     return done
+  }
+  agent(request: import('./library/agent').AgentRequest, onToken: (text: string) => void, signal?: AbortSignal) {
+    if (signal?.aborted) return Promise.reject(new Error('Stopped'))
+    const { id, done } = this.call<import('./library/agent').AgentResponse>({ type: 'agent', request }, onToken)
+    const abort = () => { this.call({ type: 'abort', targetId: id }).done.catch(() => {}) }
+    signal?.addEventListener('abort', abort, { once: true })
+    return done.finally(() => signal?.removeEventListener('abort', abort))
   }
   preload(messages: EngineMessage[], signal?: AbortSignal) {
     if (signal?.aborted) return Promise.resolve(0)
-    const { id, done } = this.call<number>({ type: 'preload', messages })
-    signal?.addEventListener('abort', () => { this.call({ type: 'abort', targetId: id }).done.catch(() => {}) }, { once: true })
-    return done
+    return this.call<number>({ type: 'preload', messages }, undefined, signal).done
   }
   embed(modelPath: string, texts: string[]) { return this.call<number[][]>({ type: 'embed', modelPath, texts }).done }
   async unloadEmbed() { if (this.proc) await this.call({ type: 'unload-embed' }).done }

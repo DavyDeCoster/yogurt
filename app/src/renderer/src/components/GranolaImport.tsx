@@ -3,46 +3,20 @@ import { GRANOLA_CSV_BYTES, type GranolaMethod, type GranolaStatus } from '../..
 import { language, t } from '../../../shared/i18n'
 import { ChevronDown } from './Icons'
 
-export function GranolaPrompt() {
-  const [visible, setVisible] = useState(false)
-  const [error, setError] = useState(false)
-  useEffect(() => {
-    let sequence = 0
-    const refresh = () => {
-      const token = ++sequence
-      void window.yogurt.granola.offer().then(show => { if (token === sequence) setVisible(show) }, () => { if (token === sequence) setVisible(false) })
-    }
-    const off = window.yogurt.granola.onChange(refresh)
-    const meetings = window.yogurt.meetings.onChange(refresh)
-    refresh()
-    return () => { sequence++; off(); meetings() }
-  }, [])
-  if (!visible) return null
-  return <section className="settings-group granola-prompt" aria-labelledby="granola-prompt-title">
-    <h2 className="settings-label" id="granola-prompt-title">{t('Bring your notes from Granola')}</h2>
-    <p className="settings-description">{t("Sign in to Granola and Yogurt brings in your meetings.")}</p>
-    <div className="settings-backup-actions">
-      <button className="workspace-button" onClick={() => window.yogurt.nav.go('/settings/import')}>{t('Import notes')}</button>
-      <button className="ghost-btn" onClick={() => void window.yogurt.granola.dismiss().then(() => setVisible(false), () => setError(true))}>{t('Not now')}</button>
-    </div>
-    {error && <p role="alert" className="settings-description">{t("Couldn't save your changes")}</p>}
-  </section>
-}
-
 export function ImportSettings({ reveal }: { reveal: boolean }) {
   const section = useRef<HTMLElement>(null)
-  const source = useRef<HTMLButtonElement>(null)
+  const heading = useRef<HTMLHeadingElement>(null)
   const [open, setOpen] = useState(reveal)
   useEffect(() => {
     if (reveal) setOpen(true)
   }, [reveal])
   useEffect(() => {
-    if (reveal && open) { source.current?.focus({ preventScroll: true }); section.current?.scrollIntoView({ block: 'center' }) }
+    if (reveal && open) { heading.current?.focus({ preventScroll: true }); section.current?.scrollIntoView({ block: 'center', behavior: 'instant' }) }
   }, [reveal, open])
   return <section ref={section} data-testid="import-settings">
-    <h2 className="settings-section-heading" data-settings-skip>{t('Import')}</h2>
+    <h2 ref={heading} tabIndex={-1} className="settings-section-heading" data-settings-skip>{t('Import')}</h2>
     <div className="settings-group settings-import">
-      <button ref={source} type="button" className={`settings-row settings-disclosure settings-label granola-source${reveal ? ' settings-reveal' : ''}`} data-settings-keywords={[t('Import'), 'CSV', t('API key')].join(' ')} aria-expanded={open} aria-controls="granola-methods" onClick={() => setOpen(!open)}>
+      <button type="button" className="settings-row settings-disclosure settings-label granola-source" data-settings-keywords={[t('Import'), 'CSV', t('API key')].join(' ')} aria-expanded={open} aria-controls="granola-methods" onClick={() => setOpen(!open)}>
         <span className="settings-row-copy">Granola</span><span className="settings-row-arrow"><ChevronDown size={16} aria-hidden="true" /></span>
       </button>
       <div id="granola-methods" hidden={!open}>{open && <GranolaMethods />}</div>

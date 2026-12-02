@@ -6,6 +6,7 @@ import { connectGranola, refreshGranola } from '../src/main/granolaOAuth'
 import { granolaMcpItems, GranolaLimit } from '../src/main/granolaMcp'
 import { safeStorage } from 'electron'
 import { hookGranola } from '../src/main/granolaIpc'
+import { loadSettings, updateSettings } from '../src/main/settings'
 import type { GranolaStatus } from '../src/shared/granola'
 import { Refusal } from '../src/main/mcp/args'
 
@@ -118,6 +119,7 @@ it('cancels browser sign-in without storing a late response or displaying an err
   await pending
   expect(safeStorage.encryptString).not.toHaveBeenCalled()
   expect(status()).toMatchObject({connected:false,phase:'idle',cancelled:true,error:null})
+  start(); expect(call('offer')).toBe(true)
 })
 
 it('matches a legacy compact document ID when importing the canonical UUID from CSV', async () => {
@@ -236,12 +238,73 @@ it('cancels a quota wait without disconnecting or retrying later', async () => {
   expect(readFileSync(file, 'utf8')).not.toContain('granolaResumeAt')
 })
 
-it('cancels CSV between rows and retains completed rows', async () => {
-  const done = call('csv', 'document_id,summary\na,First\nb,Second\nc,Third')
+it.each(['document_id,summary\na,First', 'document_id,summary\na,First\nb,Second\nc,Third'])('cancels CSV without clearing, including during the final row: %s', async csv => {
+  const done = call('csv', csv)
   await Promise.resolve()
   expect(status().result?.added).toBe(1)
   call('cancel')
   await done
   expect(status()).toMatchObject({ phase: 'idle', stopped: true, error: null, result: { added: 1, failures: [] } })
   expect([...ids]).toEqual(['granola:a'])
+  start(); expect(call('offer')).toBe(true)
+})
+
+
+it.each(['dismiss', 'connect', 'key', 'csv', 'empty csv'])('persists the shared cleared record after %s, reload, disconnect and renewed eligibility', async path => {
+  expect(call('offer')).toBe(true)
+  if (path === 'dismiss') call('dismiss')
+  else if (path === 'connect') {
+    vi.mocked(connectGranola).mockResolvedValueOnce({ clientId: 'fictional', access: 'fictional' })
+    await call('connect')
+  } else if (path === 'key') {
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ notes: [], hasMore: false, cursor: null })))
+    await call('list', 'fictional-key')
+  } else await call('csv', path === 'csv' ? 'document_id,summary\nexample,Sample' : 'document_id,summary')
+  expect(loadSettings(file).granolaPromptHidden).toBe(true)
+  expect(call('offer')).toBe(false)
+  start()
+  expect(call('offer')).toBe(false)
+  call('disconnect'); call('remove'); ids.clear()
+  recording.mockReturnValue(true); previouslyImported.mockReturnValue(true)
+  expect(call('offer')).toBe(false)
+  recording.mockReturnValue(false); previouslyImported.mockReturnValue(false)
+  updateSettings(file, { theme: 'dark' })
+  start()
+  expect(call('offer')).toBe(false)
+  expect(loadSettings(file).granolaPromptHidden).toBe(true)
+})
+
+it.each(['connect', 'key', 'csv'])('does not clear after a failed %s attempt or reload', async path => {
+  if (path === 'connect') {
+    vi.mocked(connectGranola).mockRejectedValueOnce(Error('connection failed'))
+    await call('connect')
+  } else if (path === 'key') {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('', { status: 401 })))
+    await call('list', 'invalid-key')
+  } else await call('csv', 'document_id,summary\nexample,')
+  expect(loadSettings(file).granolaPromptHidden).not.toBe(true)
+  expect(call('offer')).toBe(true)
+  start()
+  expect(call('offer')).toBe(true)
+})
+
+it('does not clear or save an API key when a cancelled lookup returns late', async () => {
+  let release!: (response: Response) => void
+  vi.stubGlobal('fetch', vi.fn(() => new Promise<Response>(resolve => { release = resolve })))
+  const pending = call('list', 'fictional-key')
+  await vi.waitFor(() => expect(fetch).toHaveBeenCalled())
+  call('cancel')
+  release(Response.json({ notes: [], hasMore: false, cursor: null }))
+  await pending
+  expect(loadSettings(file).granolaKey).toBeUndefined()
+  expect(loadSettings(file).granolaPromptHidden).not.toBe(true)
+  start(); expect(call('offer')).toBe(true)
+})
+it('does not clear if a validated API key cannot be stored securely', async () => {
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ notes: [], hasMore: false, cursor: null })))
+  vi.mocked(safeStorage.isEncryptionAvailable).mockReturnValueOnce(false)
+  await call('list', 'fictional-key')
+  expect(status().error).toContain('secure storage')
+  expect(loadSettings(file).granolaPromptHidden).not.toBe(true)
+  start(); expect(call('offer')).toBe(true)
 })

@@ -1,4 +1,6 @@
-/** "Also save your earlier meetings?": how far along, or 'done' (null: nothing to show) */
+import { t } from '../../shared/i18n'
+
+/** "Save earlier meetings": how far along, or 'done' (null: nothing to show) */
 export type Earlier = { done: number; total: number } | 'done' | null
 
 /**
@@ -9,4 +11,9 @@ export function earlierStep(s: Earlier, e: { start: true } | { progress: { done:
   if ('start' in e) return { done: 0, total: 0 }
   if ('progress' in e) return s && s !== 'done' ? e.progress : s
   return e.finished ? 'done' : null
+}
+
+/** the progress line; no count before the first one arrives (it read "Saving 0 of ……") */
+export function savingText(s: { done: number; total: number }): string {
+  return s.total ? t('Saving {done} of {total}…', s) : t('Saving…')
 }

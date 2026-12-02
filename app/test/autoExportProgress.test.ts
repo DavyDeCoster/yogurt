@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { earlierStep } from '../src/renderer/src/autoExportProgress'
+import { earlierStep, savingText } from '../src/renderer/src/autoExportProgress'
 
 it('a progress update arriving after the save finished does not undo "saved"', () => {
   // invoke's reply and webContents.send events are not ordered against each other
@@ -14,4 +14,9 @@ it('shows progress while saving, and nothing once it failed or was never started
   expect(earlierStep(earlierStep(null, { start: true }), { progress: { done: 1, total: 3 } })).toEqual({ done: 1, total: 3 })
   expect(earlierStep(null, { progress: { done: 1, total: 3 } })).toBeNull()
   expect(earlierStep({ done: 1, total: 3 }, { finished: false })).toBeNull()
+})
+
+it('says only "Saving…" until the first count comes, with one ellipsis', () => {
+  expect(savingText({ done: 0, total: 0 })).toBe('Saving…')
+  expect(savingText({ done: 1, total: 3 })).toBe('Saving 1 of 3…')
 })

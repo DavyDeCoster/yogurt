@@ -1,3 +1,5 @@
+import type { Spoken } from '../../shared/spoken'
+
 /**
  * Parakeet TDT 0.6B v3 (NVIDIA, CC-BY-4.0; run by parakeet-server, the pinned whisper.cpp's own parakeet.h) reads the 25
  * European languages it was trained on better and far faster than whisper. Every other language comes out of it as
@@ -19,6 +21,12 @@ export function parakeetCovers(language: string | null | undefined): boolean {
   const l = language.trim().toLowerCase()
   return NAMES.has(l) || Object.hasOwn(PARAKEET_LANGUAGES, l.split(/[-_]/)[0])
 }
+
+/**
+ * The bigger whisper is wanted next to Parakeet for the spoken language picked: one Parakeet doesn't cover, or
+ * Multi-language on a computer whose own language is one (so its first such meeting is already read well).
+ */
+export const needsWhisper = (spoken: Spoken, locale: string): boolean => !parakeetCovers(spoken === 'multi' ? locale : spoken)
 
 /** YOGURT_ASR=whisper, or "asr": "whisper" in settings.json: Parakeet is never used, as before it existed */
 export function asrKillSwitch(env: Record<string, string | undefined>, settings: { asr?: unknown } = {}): string | null {

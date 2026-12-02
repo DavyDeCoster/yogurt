@@ -101,6 +101,7 @@ export class SetupController {
   private _state: SetupState = { phase: 'checking', fraction: 0 }
   private listeners = new Set<(s: SetupState) => void>()
   private busy = false
+  private downloads = new Map<string, number>()
   private background: Promise<void> | undefined
   private backgroundItem: Item | undefined
   private firstItem: Item | undefined
@@ -140,6 +141,15 @@ export class SetupController {
 
   /** Where the models are, once setup is ready. The notes models show up when their downloads finish. */
   installed(): Installed | undefined { return this.paths }
+
+  modelActivity() {
+    return { downloads: this.downloads, busy: this.busy || !!this.speech || !!this.upgradeChange }
+  }
+
+  private trackSpeech(work: Promise<void>) {
+    const pending = work.finally(() => { if (this.speech === pending) this.speech = undefined })
+    this.speech = pending
+  }
 
   notesPath() { return this.paths?.recommendedLlm ?? this.paths?.llm }
 
@@ -237,7 +247,7 @@ export class SetupController {
     if (this.whisperAsked || !this.whisperLater) return
     this.whisperAsked = true
     const run = this.whisperLater
-    this.speech = (this.speech ?? Promise.resolve()).then(run).catch((err) => { this.whisperAsked = false; console.warn('ASR', 'the bigger whisper model did not download; it is tried again at the next start', err) })
+    this.trackSpeech((this.speech ?? Promise.resolve()).then(run).catch((err) => { this.whisperAsked = false; console.warn('ASR', 'the bigger whisper model did not download; it is tried again at the next start', err) }))
   }
 
   /** called when the bigger whisper is in next to Parakeet (meetings the small one had to read can be read again) */
@@ -543,7 +553,7 @@ export class SetupController {
       console.info('ASR', `${r.result.model} reads the languages Parakeet does not cover${r.result.afterMeeting ? ', after the meeting' : ''}`)
       if (this.paths.asr !== this.paths.lid) this.whisperLanded()
     }
-    this.speech = arrive().catch((err) => console.warn('ASR', 'Parakeet did not download yet; whisper keeps reading every language, and it is tried again at the next start', err))
+    this.trackSpeech(arrive().catch((err) => console.warn('ASR', 'Parakeet did not download yet; whisper keeps reading every language, and it is tried again at the next start', err)))
     if (pk.deps.wantsWhisper()) this.wantWhisper()
   }
 
@@ -651,17 +661,24 @@ export class SetupController {
 
   /** Download (or reuse) a verified file, retrying transient failures. */
   private async fetch(i: Item, onProgress?: (p: { fraction: number; etaSec: number }) => void, signal?: AbortSignal): Promise<string> {
-    const delays = this.deps.retryDelaysMs ?? [2000, 8000]
-    for (let attempt = 0; ; attempt++) {
-      try {
-        signal?.throwIfAborted()
-        return await ensureFile({ url: i.url, sha256: this.sha(i), sizeGB: i.bytes / 1e9, dir: i.dir, fileName: i.fileName, onProgress, signal }, this.deps.download)
-      } catch (err) {
-        signal?.throwIfAborted()
-        if (err instanceof DiskSpaceError || err instanceof ChecksumError || attempt >= delays.length) throw err
-        await delay(delays[attempt], undefined, { signal })
-      }
+    const path = join(i.dir, i.fileName)
+    this.downloads.set(path, 0)
+    const progress = (p: { fraction: number; etaSec: number }) => {
+      this.downloads.set(path, p.fraction)
+      onProgress?.(p)
     }
+    try {
+      const delays = this.deps.retryDelaysMs ?? [2000, 8000]
+      for (let attempt = 0; ; attempt++) {
+        try {
+          signal?.throwIfAborted()
+          return await ensureFile({ url: i.url, sha256: this.sha(i), sizeGB: i.bytes / 1e9, dir: i.dir, fileName: i.fileName, onProgress: progress, signal }, this.deps.download)
+        } catch (err) {
+          signal?.throwIfAborted()
+          if (err instanceof DiskSpaceError || err instanceof ChecksumError || attempt >= delays.length) throw err
+          await delay(delays[attempt], undefined, { signal })
+        }
+      }
+    } finally { this.downloads.delete(path) }
   }
 }
-

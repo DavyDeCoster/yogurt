@@ -6,7 +6,7 @@
 export type Mark = { type: 'bold' | 'italic' | 'mine' | 'code' } | { type: 'link'; attrs: { href: string } }
 export type PMNode = { type: string; attrs?: Record<string, unknown>; content?: PMNode[]; text?: string; marks?: Mark[] }
 
-type Opts = { streaming?: boolean; inlineCode?: boolean }
+type Opts = { streaming?: boolean; inlineCode?: boolean; codeBlocks?: boolean }
 
 const HEADING = /^(#{1,3})\s+(.*)$/
 const ITEM = /^(\s*)([-*+]|\d+[.)])\s+(.*)$/
@@ -136,7 +136,15 @@ export function mdToDoc(md: string, o: Opts = {}): PMNode {
   const content: PMNode[] = []
   // open lists, outermost first: the indent their items start at, and the list node
   let stack: Array<{ indent: number; list: PMNode }> = []
-  for (const raw of md.replace(/\r\n?/g, '\n').split('\n')) {
+  const lines = md.replace(/\r\n?/g, '\n').split('\n')
+  for (let lineIndex = 0; lineIndex < lines.length; lineIndex++) {
+    const raw = lines[lineIndex]
+    const fence = o.codeBlocks && /^\s*(`{3,}|~{3,})([^\s`]*)\s*$/.exec(raw)
+    if (fence) {
+      const code: string[] = []
+      while (++lineIndex < lines.length && !new RegExp('^\\s*' + fence[1] + '\\s*$').test(lines[lineIndex])) code.push(lines[lineIndex])
+      stack = []; content.push({ type: 'codeBlock', attrs: { language: fence[2] }, text: code.join('\n') }); continue
+    }
     const line = raw.replace(/\s+$/, '')
     // a blank line is an empty paragraph: what the person typed comes back as it was
     if (!line.trim()) { stack = []; content.push({ type: 'paragraph' }); continue }

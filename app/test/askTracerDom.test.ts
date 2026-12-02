@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
 import { attachAskTracer } from '../src/renderer/src/askTracer'
-import { TRACER_CADENCE_MS, TRACER_DELAY_MS, TRACER_LAP_MS } from '../src/shared/askTracer'
+import { TRACER_DELAY_MS, TRACER_LAP_MS } from '../src/shared/askTracer'
 
 afterEach(() => { vi.useRealTimers(); vi.unstubAllGlobals() })
 
@@ -19,7 +19,7 @@ it.each([
     return element
   }
   const nodes: ReturnType<typeof node>[] = []
-  const field = { value: '' }
+  const field = { value: '', readOnly: false }
   const doc = Object.assign(new EventTarget(), { activeElement: field, hidden: false,
     createElementNS: (_ns: string, tag: string) => { const element = node(tag); nodes.push(element); return element } })
   const media = Object.assign(new EventTarget(), { matches: false })
@@ -40,7 +40,7 @@ it.each([
   const tracer = attachAskTracer(box as unknown as HTMLFormElement)
   expect(nodes).toHaveLength(21)
   expect(nodes[0].attrs.get('aria-hidden')).toBe('true')
-  expect([TRACER_DELAY_MS, TRACER_LAP_MS, TRACER_CADENCE_MS]).toEqual([300, 750, 8000])
+  expect([TRACER_DELAY_MS, TRACER_LAP_MS]).toEqual([300, 750])
   vi.advanceTimersByTime(299)
   expect(nodes[0].animate).not.toHaveBeenCalled()
   vi.advanceTimersByTime(1)
@@ -91,7 +91,12 @@ it.each([
   expect(nodes[0].animate.mock.results[0].value.cancel).not.toHaveBeenCalled()
   vi.advanceTimersByTime(1)
   for (const element of nodes) expect(element.animate.mock.results[0].value.cancel).toHaveBeenCalledOnce()
-  vi.advanceTimersByTime(24000)
+  Object.assign(doc, { activeElement: null })
+  field.value = ''; box.dispatchEvent(new Event('input'))
+  box.dispatchEvent(new Event('focusin')); box.dispatchEvent(new Event('focusout'))
+  box.dispatchEvent(new Event('pointermove')); box.dispatchEvent(new Event('pointerleave'))
+  tracer.update(); resize()
+  vi.advanceTimersByTime(60000)
   expect(nodes[0].animate).toHaveBeenCalledOnce()
   tracer.dispose()
   expect(disconnect).toHaveBeenCalledOnce()
@@ -106,10 +111,10 @@ it('mirrors only the painted route around the centre of an RTL composer', () => 
   expect(css).toMatch(/\.ask-box:dir\(rtl\) > \.ask-tracer \{ transform:scaleX\(-1\);transform-origin:center;/)
 })
 
-it('plays the opening under a resting or a moving pointer, as after a click', () => {
+it('plays once per Ask panel opening, stays quiet for 60 seconds unfocused, and plays once again on reopen', () => {
   vi.useFakeTimers()
   const nodes: { animate: ReturnType<typeof vi.fn> }[] = []
-  const field = { value: '' }
+  const field = { value: '', readOnly: false }
   vi.stubGlobal('document', Object.assign(new EventTarget(), { activeElement: field, hidden: false,
     createElementNS: () => { const element = { namespaceURI: '', style: {}, setAttribute() {}, append() {}, remove() {}, animate: vi.fn(() => ({ cancel() {} })) }; nodes.push(element); return element } }))
   vi.stubGlobal('window', { matchMedia: () => Object.assign(new EventTarget(), { matches: false }) })
@@ -121,13 +126,22 @@ it('plays the opening under a resting or a moving pointer, as after a click', ()
     return { box, tracer: attachAskTracer(box as unknown as HTMLFormElement) }
   }
   const resting = open()
+  Object.assign(document, { activeElement: null })
   vi.advanceTimersByTime(TRACER_DELAY_MS)
   expect(nodes[0].animate).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(60000)
+  resting.box.dispatchEvent(new Event('focusout')); resting.box.dispatchEvent(new Event('pointerleave'))
+  resting.tracer.update(); vi.advanceTimersByTime(60000)
+  expect(nodes[0].animate).toHaveBeenCalledOnce()
   resting.tracer.dispose()
+  expect(vi.getTimerCount()).toBe(0)
   // clicking Ask leaves the pointer moving over the box; the opening lap still plays, like ⌘J
   const moving = open()
   moving.box.dispatchEvent(new Event('pointermove'))
   vi.advanceTimersByTime(TRACER_DELAY_MS)
   expect(nodes[0].animate).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(60000)
+  expect(nodes[0].animate).toHaveBeenCalledOnce()
   moving.tracer.dispose()
+  expect(vi.getTimerCount()).toBe(0)
 })

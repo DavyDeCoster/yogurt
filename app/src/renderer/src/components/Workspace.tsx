@@ -11,9 +11,9 @@ import { ChevronLeft, ChevronRight, MeetingFile, AskBubble, Search, SidebarToggl
 import type { MeetingView, Folder, WidgetView } from '../../../shared/types'
 import { t } from '../../../shared/i18n'
 import { command, keys, onMac } from '../keys'
-import { LevelBars } from './LevelBars'
-import { RecordingTime } from './RecordingTime'
+import { RecordingReturn } from './RecordingReturn'
 import { FoldersNav } from './FoldersNav'
+import { Announcements } from './Announcements'
 import { FinishSetup } from './FinishSetup'
 import { NotesSetup } from './NotesSetup'
 import { CornerMenu } from './CornerMenu'
@@ -27,6 +27,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
   dismissDialogs: () => void
   collapsed: boolean; sidebarMotion: boolean; toggleSidebar: (animate?: boolean) => void
 }) {
+  const [setupOpen, setSetupOpen] = useState(false)
   const [recording, setRecording] = useState<WidgetView | null>(null)
   useEffect(() => {
     let active = true, updated = false
@@ -112,7 +113,8 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
           </div>
         )}
         <div className="workspace-sidebar-footer">
-          {!settingsSidebar && <FinishSetup />}
+          {!settingsSidebar && <Announcements covered={setupOpen || recording?.kind === 'recording'} />}
+          {!settingsSidebar && <FinishSetup onOpenChange={setSetupOpen} />}
           <CornerMenu visible={sidebarVisible} section={section} recording={recording?.kind === 'recording'} go={navigate} shortcuts={shortcuts} />
         </div>
       </div>
@@ -127,11 +129,7 @@ export function Workspace({ route, meeting, folders, go, back, forward, search, 
           <span data-testid="workspace-heading" aria-current="page" title={label}>{label}</span>
         </div>
       <NotesSetup go={go} />
-      {returnToRecording && <button className="workspace-recording-link no-drag" data-testid="recording-return" data-paused={recording.paused}
-        aria-label={t('Open {title}', { title: recording.title })} title={t('Open {title}', { title: recording.title })} onClick={() => go(`/note/${recording.meetingId}`)}>
-        <LevelBars testId="recording-return-wave" height={16} paused={recording.paused} />
-        <RecordingTime view={recording} testId="recording-return-time" className="recording-return-time" />
-      </button>}
+      {returnToRecording && <RecordingReturn view={recording} go={go} />}
       <div id="workspace-actions" className="workspace-toolbar-actions" />
       <div id="workspace-agenda-actions" className="workspace-toolbar-actions" />
       </header>

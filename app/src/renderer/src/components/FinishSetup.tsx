@@ -17,12 +17,13 @@ import { toasts } from './TrashToast'
 /** the permissions this computer has (no calendar or names from calls on Windows and Linux) */
 const kinds = () => supportedKinds(window.yogurt.capabilities)
 
-export function FinishSetup() {
+export function FinishSetup({ onOpenChange }: { onOpenChange?: (open: boolean) => void } = {}) {
   const [open, setOpen] = useState(false)
   const trigger = useRef<HTMLButtonElement>(null)
   const panel = useRef<HTMLDialogElement>(null)
   const menu = useRef<HTMLDivElement>(null)
   const [items, setItems] = useState<MissingPermission[]>([])
+  useLayoutEffect(() => { onOpenChange?.(open && items.length > 0); return () => onOpenChange?.(false) }, [open, items.length, onOpenChange])
   // Replies from before Hide or Undo must not bring back the old checklist state.
   const readRevision = useRef(0)
   const hiding = useRef(false)

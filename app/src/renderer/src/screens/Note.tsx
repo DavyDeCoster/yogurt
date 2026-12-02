@@ -28,6 +28,7 @@ import { LevelBars } from '../components/LevelBars'
 import { RecordingTime } from '../components/RecordingTime'
 import { MicToggle, MicFeedback } from '../components/MicToggle'
 import { RecordingAction } from '../components/RecordingAction'
+import { useRecordingControls } from '../useRecordingControls'
 import { ShareMenu } from '../components/ShareMenu'
 import { NoteMenu, summaryAction } from '../components/NoteMenu'
 import { DeleteNote } from '../components/DeleteNote'
@@ -84,8 +85,8 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
   const [startFailed, setStartFailed] = useState(false)
   const [resumeConfirm, setResumeConfirm] = useState(false)
   const [resumeFailed, setResumeFailed] = useState(false)
-  const [pausing, setPausing] = useState(false)
-  const [pauseFailed, setPauseFailed] = useState<'pause' | 'resume' | null>(null)
+  const controls = useRecordingControls(id, m?.state === 'recording' && !stopRequested, !!m?.paused)
+  const { pausing, pauseFailed } = controls
   const [notes, setNotes] = useState<NoteView>()
   const [hasTranscript, setHasTranscript] = useState(false)
   const [setup, setSetup] = useState<SetupState>()
@@ -168,15 +169,13 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
     }
   }, [at?.seq, notes, m, hasEnhanced])
 
-  // the recorder's hints (the widget shows them too), while this meeting records
   const togglePause = async () => {
-    const paused = !m?.paused
-    setPausing(true); setPauseFailed(null)
-    try {
-      if (!await window.yogurt.meetings.setPaused(id, paused)) setPauseFailed(paused ? 'pause' : 'resume')
-      else setM(await window.yogurt.meetings.get(id))
-    } catch { setPauseFailed(paused ? 'pause' : 'resume') }
-    finally { setPausing(false) }
+    const next = await controls.togglePause()
+    if (next) setM(next)
+  }
+  const stopRecording = (pointer: boolean) => {
+    if (!controls.stop()) return
+    requestFinish(true); picked.current = true; setView('mine'); setFinishing(true); setTabPointer(pointer)
   }
   useEffect(() => {
     let current = true, updated = false
@@ -398,7 +397,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
         </div>
       </Modal>}
       <div data-testid="note-topbar" className="note-topbar no-drag fixed end-4 top-[10px] z-[60]">
-          <NoteMenu key={id} onResume={resumable && !recent ? () => void resumeRecording() : undefined} resumeDisabled={starting || summaryPending}
+          <NoteMenu key={id} recordingActions={recording && !finishing ? { paused: !!m.paused, busy: pausing, pause: () => { void togglePause() }, stop: stopRecording } : undefined} onResume={resumable && !recent ? () => void resumeRecording() : undefined} resumeDisabled={starting || summaryPending}
             transcription={{reason:transcriptReason,run:()=>void runTranscript(true)}} generation={generation} hasSummary={hasSummary} edited={notes.edited || editedHere} rewriteOpen={rewriteOpen} setRewriteOpen={setRewriteOpen}
             onWriteAgain={(note) => { if (!generation || generation.reason) return; pickPrimary('notes'); pick('enhanced'); void writeAgain(note) }} recording={recording} savePending={m.stopSavePending} trashed={trashed} onRename={() => setRenaming(true)} onDelete={() => { void saveAll().then((saved) => { if (!saved) return; if (trashed) setDeleting(true); else void moveToTrash(id, `/note/${id}`) }) }}
             folders={(close) => <FolderPicker testId="note-menu-folders" meetingId={id} onNew={() => { close(); setNamingFolder(true) }} />} />
@@ -425,7 +424,7 @@ export function Note({ id, onTitleChange, at, folderSuggestion, onSource, onResu
                       label={m.paused ? t('Resume recording') : t('Pause recording')} className="note-record-action note-pause-action">
                       <Swap show={m.paused ? 'play' : 'pause'} options={{ pause: <Pause className="flex-none" size={14} fill="currentColor" strokeWidth={0} />, play: <Play className="flex-none" size={14} fill="currentColor" strokeWidth={0} /> }} />
                     </RecordingAction>
-                    <RecordingAction data-testid="note-stop" onClick={(e) => { requestFinish(true); picked.current = true; setView('mine'); setFinishing(true); setTabPointer(e.detail > 0); window.yogurt.meetings.stop(id) }} label={t('Stop recording')} className="note-record-action note-finish-action">
+                    <RecordingAction data-testid="note-stop" onClick={e => stopRecording(e.detail > 0)} label={t('Stop recording')} className="note-record-action note-finish-action">
                       <span className="note-stop-label">{t('Stop')}</span>
                     </RecordingAction>
                   </>}
@@ -622,7 +621,7 @@ function Enhanced({ notes, presentation, disabled, onChange, onBlur, onRetry, fo
   }
   if (presentation === 'stopped') return <div className="summary-stopped">
     <p role="status">{t('Summary stopped.')}</p>
-    <button type="button" onClick={onRetry} className="summary-generate flex items-center gap-2.5 rounded-xl px-3 py-2 text-start text-sm whitespace-nowrap text-ink hover:bg-[var(--line)] focus-visible:bg-[var(--line)]"><RotateCcw size={15} aria-hidden="true" className="text-muted" />{t('Generate summary')}</button>
+    <button type="button" onClick={onRetry} className="summary-generate flex items-center gap-2.5 rounded-xl px-3 py-2 text-start text-sm whitespace-nowrap text-ink hover:bg-[var(--line)] focus-visible:bg-[var(--line)]">{t('Generate summary')}</button>
   </div>
   if (presentation === 'empty') return <p data-testid="note-enhanced-empty" className="text-[15px] text-muted">{t('There is no transcript or typed note to summarize.')}</p>
   if (presentation === 'waiting') {

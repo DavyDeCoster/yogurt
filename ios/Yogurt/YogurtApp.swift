@@ -231,7 +231,7 @@ struct RootView: View {
         }
         .background(Theme.bg)
         // VoiceOver can't read the meetings behind the lock
-        .accessibilityHidden(lock.showing)
+        .accessibilityHidden(lock.showing || lock.revealing)
         .onAppear { lock.attach() }
         .onChange(of: phase, initial: true) { _, now in
             lock.phaseChanged(now)
@@ -242,15 +242,22 @@ struct RootView: View {
     }
 }
 
-/// The Face ID lock, in a window of its own above everything, sheets included. While Yogurt isn't the active app
-/// (the app switcher, Control Centre) a plain cover hides the meetings; after the background it asks for Face ID.
+// Launch assets use P3; in-app lock surfaces retain the original sRGB purple.
+private let lockPurple = Color(.sRGB, red: 111.0 / 255, green: 0, blue: 1, opacity: 1)
+
+/// The Face ID lock, above sheets. Background snapshots get a cover; temporary system alerts leave the UI alone.
 @MainActor @Observable
-final class LockController {
+final class LockController: NSObject {
     private(set) var locked = false
     private(set) var covered = false
     private(set) var failure: String?
+    private(set) var presentation = LockPhase.waiting
+    private(set) var revealing = false
     @ObservationIgnored private var asked = false
     @ObservationIgnored private var window: UIWindow?
+    @ObservationIgnored private var revealWindow: UIWindow?
+    @ObservationIgnored private var reveal: UnlockRevealState?
+    @ObservationIgnored private var context: LAContext?
 
     /// The toggle is on and this iPhone can check its owner (a passcode is set). Without one the lock could never open.
     var enabled: Bool { UserDefaults.standard.bool(forKey: "lockWithFaceID") && LockController.available }
@@ -258,7 +265,7 @@ final class LockController {
 
     static var available: Bool { LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) }
 
-    init() { locked = enabled }
+    override init() { super.init(); locked = enabled }
 
     func attach() {
         guard window == nil,
@@ -267,12 +274,25 @@ final class LockController {
         w.windowLevel = .alert + 1
         let host = UIHostingController(rootView: LockLayer(lock: self))
         // opaque from the first frame, so the app switcher never catches it half drawn
-        host.view.backgroundColor = UIColor(Theme.bg)
-        w.backgroundColor = UIColor(Theme.bg)
+        host.view.backgroundColor = UIColor(lockPurple)
+        w.backgroundColor = UIColor(lockPurple)
         w.rootViewController = host
         w.isHidden = true
         window = w
+        NotificationCenter.default.addObserver(self, selector: #selector(didEnterBackground(_:)),
+                                               name: UIScene.didEnterBackgroundNotification, object: scene)
         update()
+    }
+
+    @objc private func didEnterBackground(_ notification: Notification) {
+        phaseChanged(.background)
+        // UIKit snapshots after this notification returns; don't wait for SwiftUI's scene-phase delivery.
+        guard showing, let host = window?.rootViewController as? UIHostingController<LockLayer> else { return }
+        UIView.performWithoutAnimation {
+            host.rootView = LockLayer(lock: self)
+            host.view.setNeedsLayout()
+            host.view.layoutIfNeeded()
+        }
     }
 
     func phaseChanged(_ phase: ScenePhase) {
@@ -283,10 +303,17 @@ final class LockController {
             covered = false
             if locked && enabled && !asked { asked = true; Task { await authenticate() } }
         case .inactive:
-            // the app switcher takes its picture now, so the cover goes up before it
-            if enabled { covered = true }
+            break
         case .background:
-            if enabled { locked = true; covered = true; asked = false; failure = nil }
+            // The snapshot must never catch the cover fading in.
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                context?.invalidate()
+                context = nil
+                if enabled { locked = true; covered = true; asked = false; failure = nil }
+                presentation = .waiting
+            }
         @unknown default: break
         }
         if !enabled { locked = false; covered = false }
@@ -294,24 +321,89 @@ final class LockController {
     }
 
     func authenticate() async {
+        guard enabled, locked, !covered, context == nil else { return }
+        let attempt = LAContext()
+        context = attempt
+        asked = true
+        presentation = .authenticating
         failure = nil
+        var unlocked = false
+        var message: String?
         do {
-            if try await LAContext().evaluatePolicy(.deviceOwnerAuthentication, localizedReason: S.unlockReason) { locked = false }
+            unlocked = try await attempt.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: S.unlockReason)
         } catch let e as LAError where e.code == .userCancel || e.code == .systemCancel || e.code == .appCancel {
             // they chose not to; the Unlock button stays
         } catch {
-            failure = S.unlockFailed
+            message = S.unlockFailed
         }
+        // A background/replay may have replaced this attempt while Face ID was completing.
+        guard context === attempt else { return }
+        context = nil
+        locked = !unlocked
+        failure = message
+        presentation = unlocked ? .waiting : .retry
         update()
     }
 
     private func update() {
         guard let window else { return }
         let hidden = !showing
+        if !hidden {
+            // Raise the opaque cover before discarding an interrupted reveal.
+            window.isHidden = false
+            window.makeKey()
+            if revealing { finishReveal() }
+            if locked { prepareReveal() }
+            return
+        }
+        if !enabled { finishReveal() }
         guard window.isHidden != hidden else { return }
-        window.isHidden = hidden
-        if hidden { window.windowScene?.windows.first { $0 !== window }?.makeKey() } else { window.makeKey() }
+        window.isHidden = true
+        // Success can precede scene activation: start only after showing is false AND the lock window is hidden.
+        if let reveal {
+            revealing = true
+            revealWindow?.makeKey()
+            reveal.began = .now
+        } else {
+            restoreKeyWindow()
+        }
     }
+
+    private func prepareReveal() {
+        guard reveal == nil, let scene = window?.windowScene else { return }
+        let state = UnlockRevealState()
+        let w = UIWindow(windowScene: scene)
+        w.windowLevel = .alert + 0.5
+        let host = UIHostingController(rootView: UnlockReveal(state: state) { [weak self, weak state] in
+            guard let self, self.reveal === state else { return }
+            self.finishReveal()
+        })
+        host.view.backgroundColor = .clear
+        w.backgroundColor = .clear
+        w.rootViewController = host
+        reveal = state
+        revealWindow = w
+        w.isHidden = false
+    }
+
+    private func finishReveal() {
+        revealWindow?.isHidden = true
+        revealWindow = nil
+        reveal = nil
+        revealing = false
+        if !showing { restoreKeyWindow() }
+    }
+
+    private func restoreKeyWindow() {
+        window?.windowScene?.windows.first {
+            $0 !== window && $0 !== revealWindow && !$0.isHidden && $0.windowLevel == .normal
+        }?.makeKey()
+    }
+}
+
+enum LockPhase: String {
+    case waiting, authenticating, retry
+    var showsControls: Bool { self == .retry }
 }
 
 /// What the lock window shows: a plain cover while Yogurt is in the switcher, the Unlock screen once it's locked.
@@ -320,13 +412,11 @@ struct LockLayer: View {
     var body: some View {
         ZStack {
             if lock.showing {
-                Theme.bg.ignoresSafeArea()
-                if lock.locked {
-                    LockView(failure: lock.failure) { Task { await lock.authenticate() } }
+                lockPurple.ignoresSafeArea()
+                if lock.covered || !lock.locked {
+                    LaunchCover()
                 } else {
-                    Image("Mark").resizable().frame(width: 64, height: 64)
-                        .clipShape(RoundedRectangle(cornerRadius: 15, style: .continuous))
-                        .accessibilityHidden(true)
+                    LockView(phase: lock.presentation, failure: lock.failure) { Task { await lock.authenticate() } }
                 }
             }
         }
@@ -335,25 +425,122 @@ struct LockLayer: View {
     }
 }
 
-/// Covers the meetings until Face ID (or the passcode) says it's the owner.
-struct LockView: View {
-    let failure: String?
-    let unlock: () -> Void
-    @ScaledMetric(relativeTo: .largeTitle) private var icon: CGFloat = 34
+/// Shares the static launch screen's artwork and full-screen centre.
+struct LaunchCover: View {
+    var body: some View {
+        LockLogo()
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background { LockBackground() }
+            .ignoresSafeArea()
+            .accessibilityHidden(true)
+            .preferredColorScheme(.dark)
+    }
+}
+
+struct LockLogo: View {
+    static let width: CGFloat = 48
+    static let height: CGFloat = width * 325.014519338 / 363
 
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "lock").font(.system(size: icon, weight: .light)).foregroundStyle(Theme.muted)
-                .accessibilityHidden(true)
-            Text(S.locked).font(.title.weight(.semibold)).foregroundStyle(Theme.heading)
-            Button(S.unlock, action: unlock).buttonStyle(PrimaryButtonStyle())
-            if let failure {
-                Text(failure).font(.subheadline).foregroundStyle(Theme.danger).multilineTextAlignment(.center)
+        Image("LaunchMark").resizable().frame(width: Self.width, height: Self.height)
+    }
+}
+
+struct LockBackground: View {
+    var body: some View {
+        Image("LaunchGradient").resizable().ignoresSafeArea()
+    }
+}
+
+/// Covers the meetings until Face ID (or the passcode) says it's the owner.
+struct LockView: View {
+    var phase: LockPhase = .waiting
+    let failure: String?
+    let unlock: () -> Void
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        Group {
+            if phase.showsControls {
+                controls
+            } else {
+                LaunchCover()
+                    .overlay {
+                        if phase == .authenticating {
+                            GeometryReader { viewport in
+                                ProgressView().tint(.white).controlSize(.small)
+                                    .position(x: viewport.size.width / 2, y: viewport.size.height / 2 + LockLogo.height / 2 + 36)
+                                    .accessibilityLabel(S.unlockReason)
+                                    .accessibilityIdentifier("unlock-progress")
+                            }
+                            .ignoresSafeArea()
+                        }
+                    }
             }
         }
-        .padding(32)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(Theme.bg)
+        .preferredColorScheme(.dark)
         .accessibilityAddTraits(.isModal)
+    }
+
+    private var controls: some View {
+        GeometryReader { viewport in
+            VStack(spacing: 0) {
+                ScrollViewReader { scroll in
+                    ScrollView {
+                        VStack(spacing: 0) {
+                            if !typeSize.isAccessibilitySize {
+                                LockLogo()
+                                    .accessibilityHidden(true)
+                                    // Keep the mark at the full-screen centre, independent of the title and bottom action.
+                                    .padding(.top, max(24, (viewport.size.height - viewport.safeAreaInsets.top + viewport.safeAreaInsets.bottom - LockLogo.height) / 2))
+                            }
+                            Text(S.locked)
+                                .font(.title3.weight(.medium))
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .padding(.top, 24)
+                            Spacer(minLength: typeSize.isAccessibilitySize ? 16 : 32)
+                            if let failure {
+                                Text(failure).font(.subheadline)
+                                    .foregroundStyle(.white)
+                                    .multilineTextAlignment(.center)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.bottom, 16)
+                                    .id("unlock-failure")
+                                    .accessibilityIdentifier("unlock-failure")
+                            }
+                            if !typeSize.isAccessibilitySize { unlockButton }
+                        }
+                        .padding(.horizontal, 32)
+                        .frame(minHeight: typeSize.isAccessibilitySize ? nil : viewport.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                    .onChange(of: failure, initial: true) { _, message in
+                        if typeSize.isAccessibilitySize, message != nil {
+                            scroll.scrollTo("unlock-failure", anchor: .bottom)
+                        }
+                    }
+                }
+                if typeSize.isAccessibilitySize {
+                    unlockButton
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, 32)
+                        .padding(.top, 16)
+                }
+            }
+        }
+        .background { LockBackground() }
+    }
+
+    private var unlockButton: some View {
+        Button(action: unlock) {
+            Text(S.unlock).padding(.vertical, 14)
+        }
+        .buttonStyle(PrimaryButtonStyle(
+            background: .white,
+            foreground: lockPurple))
+        .accessibilityIdentifier("unlock")
+        .padding(.bottom, 24)
     }
 }

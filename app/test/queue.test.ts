@@ -339,4 +339,83 @@ describe('notes queue', () => {
       expect(ran).toHaveBeenCalledOnce()
     })
   })
+  describe('telling voices apart (voices/)', () => {
+    it("runs before the first notes model is in: it doesn't use it", async () => {
+      const q = createQueue({ recording: () => false, smallMac: false, modelReady: () => false })
+      const voices = vi.fn(async () => {}), summary = vi.fn(async () => {})
+      void q.enqueue(summary, 'enhance', 'm')
+      await q.enqueue(voices, 'voices', 'm')
+      expect(voices).toHaveBeenCalledOnce()
+      expect(summary).not.toHaveBeenCalled()
+    })
+    it('never runs next to a notes job: one at a time, in the order asked', async () => {
+      const q = createQueue({ recording: () => false, smallMac: false })
+      const order: string[] = []
+      let release!: () => void
+      const voices = q.enqueue(async () => { order.push('voices starts'); await new Promise<void>((r) => { release = r }); order.push('voices ends') }, 'voices', 'm')
+      const summary = q.enqueue(async () => { order.push('summary') }, 'enhance', 'm')
+      await tick(); await tick()
+      expect(order).toEqual(['voices starts'])
+      release(); await Promise.all([voices, summary])
+      expect(order).toEqual(['voices starts', 'voices ends', 'summary'])
+    })
+    it('on a small Mac it waits for a recording to end, and one that starts stops it: it runs again afterwards', async () => {
+      let recording = true
+      const q = createQueue({ recording: () => recording, smallMac: true })
+      let runs = 0, stopped = 0
+      const done = q.enqueue((signal) => new Promise<void>((resolve, reject) => {
+        runs++
+        if (runs === 2) return resolve()
+        signal.addEventListener('abort', () => { stopped++; reject(new Error('stopped')) })
+      }), 'voices', 'm')
+      await tick(); await tick()
+      expect(runs).toBe(0)
+      recording = false; q.recordingChanged(); await tick()
+      expect(runs).toBe(1)
+      recording = true; q.recordingChanged(); await tick()
+      expect(stopped).toBe(1)
+      recording = false; q.recordingChanged()
+      await done
+      expect(runs).toBe(2)
+    })
+    it('put off (the summary stopped waiting for it): a waiting one goes behind the summary', async () => {
+      const q = createQueue({ recording: () => false, smallMac: false })
+      const order: string[] = []
+      let release!: () => void
+      const first = q.enqueue(() => new Promise<void>((r) => { release = r }), 'chat')
+      const voices = q.enqueue(async () => { order.push('voices') }, 'voices', 'm')
+      q.later('m', 'voices')
+      const summary = q.enqueue(async () => { order.push('summary') }, 'enhance', 'm')
+      release(); await Promise.all([first, voices, summary])
+      expect(order).toEqual(['summary', 'voices'])
+    })
+    it('put off while it runs: it carries on until a summary or a question needs the queue, then starts over after it', async () => {
+      const q = createQueue({ recording: () => false, smallMac: false })
+      const order: string[] = []
+      let runs = 0
+      const voices = q.enqueue((signal) => new Promise<void>((resolve, reject) => {
+        order.push(`voices ${++runs}`)
+        if (runs === 2) return resolve()
+        signal.addEventListener('abort', () => reject(new Error('stopped')))
+      }), 'voices', 'm')
+      await tick()
+      q.later('m', 'voices')
+      await tick(); await tick()
+      // nothing else to do: it is left to finish
+      expect(order).toEqual(['voices 1'])
+      const summary = q.enqueue(async () => { order.push('summary') }, 'enhance', 'm')
+      await Promise.all([voices, summary])
+      expect(order).toEqual(['voices 1', 'summary', 'voices 2'])
+    })
+    it("another meeting's voices are not put off with it", async () => {
+      const q = createQueue({ recording: () => false, smallMac: false })
+      const order: string[] = []
+      let release!: () => void
+      const first = q.enqueue(() => new Promise<void>((r) => { release = r }), 'chat')
+      const a = q.enqueue(async () => { order.push('a') }, 'voices', 'a'), b = q.enqueue(async () => { order.push('b') }, 'voices', 'b')
+      q.later('a', 'voices')
+      release(); await Promise.all([first, a, b])
+      expect(order).toEqual(['b', 'a'])
+    })
+  })
 })

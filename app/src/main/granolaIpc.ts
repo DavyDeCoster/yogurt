@@ -84,7 +84,7 @@ export function hookGranola(d: {
     const items = await granolaApi(key, undefined, undefined, operation?.signal).list()
     operation?.signal.throwIfAborted()
     if (typeof input === 'string') {
-      updateSettings(d.settingsFile, { granolaKey: seal(key) })
+      updateSettings(d.settingsFile, { granolaKey: seal(key), granolaPromptHidden: true })
       state.hasKey = true
     }
     preview = items
@@ -130,7 +130,8 @@ export function hookGranola(d: {
       if (Date.now() - lastUpdate >= 100) { changed(); lastUpdate = Date.now() }
       await yieldToWindow()
     }
-    if (result.added || result.skipped) hide()
+    operation?.signal.throwIfAborted()
+    if (result.added || result.skipped || !result.failures.length) hide()
   }
   handle('connect', importAfterSignIn => job('connect', 'connecting', async () => {
     secure()
@@ -140,7 +141,7 @@ export function hookGranola(d: {
     try {
       const connection = await connectGranola(url => shell.openExternal(url), signal)
       if (!signal.aborted) {
-        updateSettings(d.settingsFile, { granolaConnection: seal(JSON.stringify(connection)) })
+        updateSettings(d.settingsFile, { granolaConnection: seal(JSON.stringify(connection)), granolaPromptHidden: true })
         state.connected = true
       }
     } catch (e) { if (!attempt.signal.aborted) throw signal.aborted ? signInAgain() : e }

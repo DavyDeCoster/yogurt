@@ -15,6 +15,8 @@ export function createSavedTranscriptions(d: {
   changed: (id: string,replaced?:boolean) => void; summarize: (id: string) => void
   /** on battery with Wait for the charger on: what Yogurt starts by itself waits (what the person starts runs) */
   waitForPower?: () => boolean
+  /** a recording's transcript is whole (new, or put in place of the old one): whether or not a summary follows */
+  transcribed?: (id: string) => void
 }) {
   let running: { id:string; abort:AbortController; stopped:boolean } | undefined
   let draining=false, quitting=false
@@ -60,6 +62,7 @@ export function createSavedTranscriptions(d: {
           else d.store.updateMeeting(id,{transcriptionPending:false,transcriptionDeferred:false,transcriptionState:'done'})
           d.store.clearRecordingSpeakers(id)
           d.changed(id,!!meeting.transcriptionAgain)
+          d.transcribed?.(id)
           // Replacing a transcript must not overwrite an existing or edited summary.
           // a phone recording's draft notes are rewritten once, by this computer's notes model
           const phoneDraft=isPhoneDraft(d.store.meeting(id))

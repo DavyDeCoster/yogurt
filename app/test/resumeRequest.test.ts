@@ -27,6 +27,7 @@ vi.mock('react', async original => ({ ...await original<typeof import('react')>(
 vi.mock('../src/renderer/src/motion', async original => ({ ...await original<typeof import('../src/renderer/src/motion')>(), useReducedMotion: () => true }))
 let meeting: MeetingView, notes: NoteView
 let meetingChanged: () => void, notesChanged: (notes: NoteView) => void
+const setPaused = vi.fn()
 const resume = vi.fn(), consumed = vi.fn(), title = vi.fn(), source = vi.fn()
 const meetingListeners=new Set<()=>void>()
 const transcriptGet = vi.fn(), stopSummary = vi.fn()
@@ -60,9 +61,12 @@ beforeEach(() => {
     meeting = { ...meeting, state: 'recording', endedAt: null }; meetingChanged()
     return { id: meeting.id }
   })
+  setPaused.mockImplementation(async (_id: string, paused: boolean) => {
+    meeting = { ...meeting, paused: paused || undefined }; meetingChanged(); return true
+  })
   stopSummary.mockResolvedValue(undefined)
   vi.stubGlobal('window', { addEventListener: vi.fn(), removeEventListener: vi.fn(), matchMedia: () => ({ matches: true }), yogurt: {
-    meetings: { get: async () => meeting, onChange: (cb: typeof meetingChanged) => { meetingListeners.add(cb); return ()=>meetingListeners.delete(cb) }, resume, stop: vi.fn() },
+    meetings: { get: async () => meeting, onChange: (cb: typeof meetingChanged) => { meetingListeners.add(cb); return ()=>meetingListeners.delete(cb) }, resume, setPaused, stop: vi.fn() },
     notes: { stop: stopSummary, setMine: async (_id: string, _text: string, revision: number) => ({ revision, status: 'saved' }), get: async () => notes, onChange: (cb: typeof notesChanged) => { notesChanged = cb; return vi.fn() } },
     transcript: { get: transcriptGet, onSegment: (cb: typeof segmentChanged) => { segmentChanged = cb; return vi.fn() }, onSpeakers: (cb: typeof transcriptChanged) => { transcriptChanged = cb; return vi.fn() } },
     setup: { state: async () => ({ phase: 'ready', fraction: 1 }), onState: (cb: typeof setupChanged) => { setupChanged = cb; return vi.fn() } },
@@ -312,4 +316,42 @@ it('offers manual generation in Summary and uses the same write path as the menu
   meeting = { ...meeting, state: 'recording' }; meetingChanged()
   await render(); await render()
   expect(find(tree, 'note-summary-tab')).toBeUndefined()
+})
+
+it('a stopped summary offers a plain static Generate summary button', async () => {
+  notes = { ...notes, status: 'stopped', enhanced: null, mine: 'Keep this decision.' }; requested = undefined
+  await render(); await render()
+  ;(find(tree, 'note-summary-tab')!.props.onClick as (e: { detail: number }) => void)({ detail: 0 })
+  await render()
+  const walk = (node: ReactNode): ReactElement<any> | undefined => {
+    if (Array.isArray(node)) return node.map(walk).find(Boolean)
+    if (!isValidElement<{ presentation?: string; children?: ReactNode }>(node)) return
+    return node.props.presentation === 'stopped' ? node : walk(node.props.children)
+  }
+  const enhanced = walk(tree)!
+  const html = renderToStaticMarkup(enhanced)
+  expect(html).toContain('Summary stopped.')
+  expect(html).toContain('Generate summary')
+  expect(html).not.toMatch(/<svg|aria-busy="true"|disabled=""/)
+})
+
+
+it.each([false, true])('the note overflow shares header controls and finish handling (paused=%s)', async paused => {
+  meeting.state = 'recording'; meeting.paused = paused || undefined; requested = undefined; notes.status = 'idle'
+  await render(); await render()
+  const actions = find(tree, NoteMenu)!.props.recordingActions as { paused: boolean; pause: () => void; stop: (pointer: boolean) => void }
+  expect(actions.paused).toBe(paused)
+  actions.pause(); await render(); await render()
+  expect(setPaused).toHaveBeenCalledExactlyOnceWith(meeting.id, !paused)
+  expect(find(tree, 'note-pause')!.props.label).toBe(paused ? 'Pause recording' : 'Resume recording')
+  expect(resume).not.toHaveBeenCalled()
+  actions.stop(false); await render()
+  expect(window.yogurt.meetings.stop).toHaveBeenCalledExactlyOnceWith(meeting.id)
+  expect(find(tree, 'note-finishing')).toBeDefined()
+  expect(find(tree, NoteMenu)!.props.recordingActions).toBeUndefined()
+})
+it('a stopped note keeps active-session controls out of its overflow', async () => {
+  requested = undefined; notes.status = 'done'
+  await render(); await render()
+  expect(find(tree, NoteMenu)!.props.recordingActions).toBeUndefined()
 })

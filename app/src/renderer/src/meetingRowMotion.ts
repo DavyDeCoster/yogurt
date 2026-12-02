@@ -20,6 +20,27 @@ export async function changeMeetingRows<T>(kind: Change['kind'], ids: string[], 
   } finally { changing.delete(result) }
 }
 
+const pauseListeners = new Set<(id: string, paused: boolean) => void>()
+export function onMeetingPause(listen: (id: string, paused: boolean) => void) {
+  pauseListeners.add(listen)
+  return () => { pauseListeners.delete(listen) }
+}
+
+/** Publish before the menu closes; the read barrier keeps older cards from undoing the feedback. */
+export async function changeMeetingPause(id: string, paused: boolean, change: () => Promise<boolean>) {
+  revision++
+  const result = Promise.resolve().then(change)
+  changing.add(result)
+  const publish = (value: boolean) => { for (const listen of pauseListeners) listen(id, value) }
+  publish(paused)
+  try {
+    const ok = await result
+    if (!ok) publish(!paused)
+    return ok
+  } catch (error) { publish(!paused); throw error }
+  finally { changing.delete(result) }
+}
+
 /** A bulk action gets one list update, including any rows that failed to change. */
 export async function readMeetingRows<T>(read: () => Promise<T>): Promise<T> {
   for (;;) {

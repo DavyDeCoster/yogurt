@@ -17,6 +17,12 @@ const numbers = (run: string) => [...run.matchAll(CITE)].flatMap((m) => m[1].spl
 /** the source numbers an answer cites, in order, each once */
 export const citedIn = (answer: string): number[] => [...new Set(numbers(answer))]
 
+/** Repair only the model's literal n prefix when the referenced source exists. */
+export function normalizeCitations(answer: string, sources: Array<{ n: number }>): string {
+  const known = new Set(sources.map(s => s.n))
+  return answer.replace(/\[n(\d+)\]/g, (mark, n: string) => known.has(Number(n)) ? `[${n}]` : mark)
+}
+
 /**
  * The answer with each run of citations as one: numbers that were never given out (a small model sometimes makes one
  * up), a meeting cited once however many of its parts were (its first part wins), and a pile naming most of the
@@ -124,6 +130,44 @@ export function citationDoc(answer: string, sources: Array<{ n: number; meetingI
       return [{ ...node, content: node.type === 'paragraph' || node.type === 'heading' ? placeCitations(content, node === pending, node.type === 'paragraph' && collapseParagraph ? meetingOf : undefined) : content }]
     }
     const text = node.text ?? '', parts: PMNode[] = []
+    let last = 0
+    for (const match of text.matchAll(CITE)) {
+      if (match.index > last) parts.push({ ...node, text: text.slice(last, match.index) })
+      const marks: CitationMark[] = []
+      for (const n of match[1].split(',').map(Number)) {
+        const meeting = meetingOf.get(n)
+        if (meeting === undefined) continue
+        if (!numbers.has(meeting)) numbers.set(meeting, numbers.size + 1)
+        marks.push({ source: n, number: numbers.get(meeting)! })
+      }
+      if (marks.length) parts.push({ type: 'citation', attrs: { marks, length: match[0].length } })
+      last = match.index + match[0].length
+    }
+    if (last < text.length) parts.push({ ...node, text: text.slice(last) })
+    return parts
+  }
+  return transform(doc)[0]
+}
+
+export const tidyAgentCitations = (answer: string, sources: Array<{ n: number; meetingId: string }>) => tidyCitations(normalizeCitations(answer, sources), sources)
+
+/** Keep passage IDs intact; each paragraph retains its last supporting mark per meeting. */
+export function agentCitationDoc(answer: string, sources: Array<{ n: number; meetingId: string }>, live = false, collapseParagraph = true): PMNode {
+  const doc = mdToDoc(live ? answer.replace(/\[[\d,\s]*$/, '') : answer, { streaming: live, inlineCode: true, codeBlocks: true })
+  const meetingOf = new Map(sources.map(s => [s.n, s.meetingId]))
+  const numbers = new Map<string, number>()
+  const lastBlock = (node: PMNode): PMNode => node.content?.length && node.type !== 'paragraph' && node.type !== 'heading' ? lastBlock(node.content.at(-1)!) : node
+  const pending = live ? lastBlock(doc) : null
+  const transform = (node: PMNode): PMNode[] => {
+    if (node.type === 'codeBlock' || node.marks?.some(mark => mark.type === 'code')) return [node]
+    if (node.type !== 'text') {
+      if (!node.content) return [node]
+      const content = node.content.flatMap(transform)
+      return [{ ...node, content: node.type === 'paragraph' || node.type === 'heading' ? placeCitations(content, node === pending, node.type === 'paragraph' && collapseParagraph ? meetingOf : undefined) : content }]
+    }
+    const raw = node.text ?? ''
+    // Text-node boundaries are not word boundaries; retain spaces between Markdown spans.
+    const text = tidyAgentCitations(raw, sources) + (raw.match(/ +$/)?.[0] ?? ''), parts: PMNode[] = []
     let last = 0
     for (const match of text.matchAll(CITE)) {
       if (match.index > last) parts.push({ ...node, text: text.slice(last, match.index) })

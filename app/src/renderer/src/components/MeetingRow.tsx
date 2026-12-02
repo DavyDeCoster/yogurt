@@ -10,10 +10,12 @@ import { FolderName } from './FolderDialogs'
 import { addMeetingsToFolder } from '../folders'
 import type { FolderMemberships } from '../folderSelection'
 import { toasts } from './TrashToast'
+import { useRecordingControls } from '../useRecordingControls'
+import { RecordingMenuItems } from './RecordingMenuItems'
 
 /** Metadata and actions share the trailing column without moving the row content. */
-export function MeetingRow({ id, recording, children, selected, targets, memberships, busy, onSelect, onClick, onTrash }: {
-  id: string; recording: boolean; children: (openFolders: (suggestedId: string) => void, more: ReactNode) => ReactNode; selected: boolean; targets: string[]; busy: boolean
+export function MeetingRow({ id, recording, paused = false, children, selected, targets, memberships, busy, onSelect, onClick, onTrash }: {
+  id: string; recording: boolean; paused?: boolean; children: (openFolders: (suggestedId: string) => void, more: ReactNode) => ReactNode; selected: boolean; targets: string[]; busy: boolean
   memberships: FolderMemberships
   onSelect: () => void; onClick: (event: MouseEvent) => void; onTrash: (ids: string[]) => void
 }) {
@@ -24,6 +26,10 @@ export function MeetingRow({ id, recording, children, selected, targets, members
   const [inFolders, setInFolders] = useState(false), [namingFolder, setNamingFolder] = useState(false)
   const [suggestedId, setSuggestedId] = useState<string>()
   const folderTargets = suggestedId ? [id] : targets
+  const controls = useRecordingControls(id, recording, paused)
+  useEffect(() => {
+    if (controls.pauseFailed) toasts.add({ title: controls.pauseFailed === 'pause' ? t("Couldn't pause the recording. Try again.") : t("Couldn't resume the recording. Try again.") })
+  }, [controls.pauseFailed])
   const menuId = useId()
   const focusRow = () => row.current?.querySelector<HTMLButtonElement>('.native-meeting-link')?.focus({ preventScroll: true })
   const close = () => { setOpen(null); focusRow() }
@@ -37,7 +43,7 @@ export function MeetingRow({ id, recording, children, selected, targets, members
     const update = () => { void computePosition(anchor, popup, { strategy: 'fixed', placement: open === 'button' ? 'bottom-end' : 'bottom-start', middleware: [offset(open === 'button' ? 6 : 0), flip(), shift({ padding: 8 })] }).then(({ x, y }) => {
       if (!live) return
       Object.assign(popup.style, { left: `${x}px`, top: `${y}px`, visibility: 'visible' })
-      if (focus) { focus = false; popup.querySelector<HTMLElement>('[role="menuitem"], [role="menuitemcheckbox"]')?.focus({ preventScroll: true }) }
+      if (focus) { focus = false; popup.querySelector<HTMLElement>('[role="menuitem"]:not(:disabled), [role="menuitemcheckbox"]:not(:disabled)')?.focus({ preventScroll: true }) }
     }) }
     const stop = autoUpdate(anchor, popup, update)
     return () => { live = false; stop() }
@@ -69,6 +75,7 @@ export function MeetingRow({ id, recording, children, selected, targets, members
     {presence.value && createPortal(<div {...presence.props} ref={menu} id={menuId} data-testid="meeting-row-menu" role="menu" aria-label={t('More')} onKeyDown={menuKey}
       className="menu-entry meeting-row-menu" style={{ visibility: 'hidden' }}>
       {inFolders ? <FolderPicker key={folderTargets.join(',')} meetingIds={folderTargets} memberships={memberships} suggestedId={memberships[id]?.length ? undefined : suggestedId} testId="meeting-row-folders" onNew={() => { close(); setNamingFolder(true) }} /> : <>
+        <RecordingMenuItems actions={recording ? { paused, busy: controls.pausing, pause: () => { void controls.togglePause() }, stop: controls.stop } : undefined} close={close} />
         {!selected && <><button role="menuitem" data-testid="meeting-select" onClick={() => { onSelect(); close() }}><ListChecks size={15} aria-hidden="true" />{t('Select')}</button><div role="separator" className="meeting-menu-divider" /></>}
         <button role="menuitem" aria-haspopup="menu" onClick={() => setInFolders(true)}><FolderIcon size={15} aria-hidden="true" /><span className="flex-1">{selected ? t('Add {count} meetings to folder', { count: targets.length }) : t('Add to folder')}</span><ChevronRight size={14} aria-hidden="true" className="rtl:-scale-x-100" /></button>
         <button role="menuitem" data-testid="past-note-trash" disabled={busy || (recording && !selected)} title={recording ? t('Stop the recording first') : undefined} className="text-danger" onClick={() => { close(); onTrash(targets) }}><Trash2 size={15} aria-hidden="true" />{selected ? t('Move {count} meetings to Trash', { count: targets.length }) : t('Move to Trash')}</button>

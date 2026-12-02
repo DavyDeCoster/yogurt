@@ -1,5 +1,9 @@
-import { getLlama, Gemma4ChatWrapper, InsufficientMemoryError, LlamaChatSession, type ChatHistoryItem, type Llama, type LlamaContext, type LlamaContextSequence, type LlamaEmbeddingContext, type LlamaModel } from 'node-llama-cpp'
+import { getLlama, Gemma4ChatWrapper, InsufficientMemoryError, LlamaChat, LlamaChatSession, LlamaText, type ChatHistoryItem, type Llama, type LlamaContext, type LlamaContextSequence, type LlamaEmbeddingContext, type LlamaModel } from 'node-llama-cpp'
+import type { AgentRequest, AgentResponse } from '../main/library/agent'
+import { askTools } from '../main/library/agentTools'
+import { GemmaTools } from './gemmaTools'
 import { cleanAnswer, streamCleaner } from './control'
+import { cleanAnswer as cleanAgentAnswer, streamCleaner as agentStreamCleaner, hasControlSyntax } from './agentControl'
 import { samplingFor } from './sampling'
 import { holds } from './prefix'
 import { engineThreads } from './threads'
@@ -185,6 +189,60 @@ export function createLlm(o: { platform?: string; log?: EngineLog } = {}) {
         session.dispose({ disposeSequence: false })
         onTiming?.(`read ahead ${(main.tokenMeter.usedInputTokens - read0).toLocaleString('en-US')} tok ${((performance.now() - t0) / 1000).toFixed(1)} s`)
       }
+    },
+    async agent(req: AgentRequest, onToken: (text: string) => void, signal?: AbortSignal): Promise<AgentResponse> {
+      if (!main || !model) throw new Error('No model loaded')
+      signal?.throwIfAborted()
+      const read = main.tokenMeter.usedInputTokens, written = main.tokenMeter.usedOutputTokens
+      const chat = new LlamaChat({ contextSequence: main, chatWrapper: model.fileInfo.metadata.general.architecture === 'gemma4' ? new GemmaTools(model.fileInfo.metadata.general) : chatWrapper() })
+      const wrapper = chat.chatWrapper
+      const generate = wrapper.generateContextState.bind(wrapper)
+      const gemma = wrapper instanceof GemmaTools
+      let continuationSuffix = ''
+      // Keep declarations stable while constraining the first missing-evidence turn to a real search.
+      wrapper.generateContextState = options => {
+        const state = generate({ ...options, availableFunctions: askTools })
+        if (req.diagnostics) continuationSuffix = state.contextText.toString().slice(-1024)
+        if (!req.requireSearch || !req.tools) return state
+        const trigger = state.prefixTriggers?.find(t => t.type === 'functionCall' && t.replaceTrigger)
+        const contextText = LlamaText(state.contextText, trigger?.inject ?? '', wrapper.settings.functions.parallelism?.call?.sectionPrefix ?? '', wrapper.settings.functions.call.prefix)
+        if (req.diagnostics) continuationSuffix = contextText.toString().slice(-1024)
+        return {
+          contextText,
+          stopGenerationTriggers: state.stopGenerationTriggers,
+          functionCall: { initiallyEngaged: true, disengageInitiallyEngaged: [] },
+        }
+      }
+      const clean = agentStreamCleaner()
+      let rawStream = '', streamCut = false
+      const functions = req.requireSearch && req.tools ? { search_words: askTools.search_words, search_meaning: askTools.search_meaning } : askTools
+      try {
+        const result = await chat.generateResponse(req.history, {
+          ...samplingFor(model.fileInfo.metadata.general.architecture), signal, stopOnAbortSignal: true,
+          functions, maxParallelFunctionCalls: 1, maxTokens: req.maxTokens,
+          // Keep the same tool definitions in the prefix even on the final answer turn.
+          abortOnNonText: !req.tools, budgets: { thoughtTokens: 0 }, onTextChunk: chunk => {
+            streamCut ||= rawStream.length + chunk.length > 4096
+            rawStream = (rawStream + chunk).slice(0, 4096)
+            // A Gemma draft can contain untagged thought text until its closing channel. Classify the turn before publishing it.
+            const text = clean.push(chunk); if (text && !gemma) onToken(text)
+          },
+        })
+        const tail = clean.end(); if (tail && !gemma) onToken(tail)
+        const text = cleanAgentAnswer(result.response)
+        if (gemma && !result.functionCalls?.length && text) onToken(text)
+        const segments = result.fullResponse ?? [], stopTrigger = result.metadata.stopReason === 'customStopTrigger' ? result.metadata.customStopTrigger : null
+        const diagnostics = req.diagnostics ? {
+          rawResponse: result.response.slice(0, 4096), rawStream, cleanResponse: text.slice(0, 4096), continuationSuffix,
+          responseSegments: segments.slice(0, 32).map(s => typeof s === 'string' ? 'text' : s.segmentType),
+          // The library exposes the matched sequence for custom stops only. Null is not evidence of no native stop.
+          stopTrigger: stopTrigger?.slice(0, 32).map(s => typeof s === 'string' ? s.slice(0, 256) : s) ?? null,
+          cut: streamCut || result.response.length > 4096 || text.length > 4096 || segments.length > 32 || (stopTrigger?.length ?? 0) > 32 || !!stopTrigger?.some(s => typeof s === 'string' && s.length > 256),
+        } : undefined
+        return { text, ...(diagnostics ? { diagnostics } : {}), controlSyntax: hasControlSyntax(result.response) || hasControlSyntax(rawStream), stopReason: result.metadata.stopReason, unparsedToolSyntax: result.response.includes('<|tool_call>'), history: result.lastEvaluation.cleanHistory,
+          calls: (result.functionCalls ?? []).map(c => ({ name: c.functionName, args: c.params, raw: c.raw })),
+          read: main.tokenMeter.usedInputTokens - read, written: main.tokenMeter.usedOutputTokens - written }
+      } finally { chat.dispose() }
     },
     /** the answer, without control tags; onToken gets it as it is written (thought: thinking, never shown) */
     async chat(req: { messages: EngineMessage[]; maxTokens?: number; thoughtBudget: number; temperature?: number }, onToken: (text: string, thought?: boolean) => void, signal?: AbortSignal, onTiming?: (text: string) => void): Promise<string> {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { PMNode } from '../src/shared/markdown'
-import { type CitationMark, citationPassage, citationTargetIndex, citationExcerptLines, citationExcerptText, citationDoc, citedIn, tidyCitations } from '../src/shared/citations'
+import { type CitationMark, citationPassage, citationTargetIndex, citationExcerptLines, citationExcerptText, citationDoc, agentCitationDoc, citedIn, tidyCitations, tidyAgentCitations } from '../src/shared/citations'
 
 /** sources numbered from 1, one letter per source naming its meeting: 'aab' is two parts of a, then b */
 const of = (meetings: string) => [...meetings].map((meetingId, i) => ({ n: i + 1, meetingId }))
@@ -218,4 +218,12 @@ describe('citation sentence candidates', () => {
     expect(citationPassage('## Planning\nShip Tuesday. Review feedback on Friday.', 'Ship Tuesday').match).toBe('Ship Tuesday.')
     expect(citationPassage('## 次の手順\n計画を木曜日に送ります。金曜日に確認します。', '木曜日に送ります').match).toBe('計画を木曜日に送ります。')
   })
+})
+
+
+it('repairs only known [nN] citations in final text and the live document', () => {
+  const sources = of('ab')
+  expect(tidyAgentCitations('Supported [n2]. Unknown [n9]. Other [N1] [n1, n2] [n 1].', sources)).toBe('Supported [2]. Unknown [n9]. Other [N1] [n1, n2] [n 1].')
+  for (const live of [false, true]) expect(citationNodes(agentCitationDoc('Supported [n2].', sources, live)).flatMap(n => n.attrs!.marks as CitationMark[])).toEqual([{ source: 2, number: 1 }])
+  expect(tidyAgentCitations('No sources [n1].', [])).toBe('No sources [n1].')
 })

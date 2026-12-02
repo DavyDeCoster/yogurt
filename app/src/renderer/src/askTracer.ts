@@ -71,19 +71,10 @@ export function attachAskTracer(box: HTMLFormElement) {
     })]
     return duration
   }
-  // A pointer resting where the panel opened isn't hovering; only movement inside the box counts.
-  let moved = false
-  const state = () => ({ focused: box.contains(document.activeElement), hovered: moved, hasText: !!field.value,
-    reduced: reduced.matches, hidden: document.hidden })
+  const state = () => ({ hasText: !!field.value || field.readOnly, reduced: reduced.matches, hidden: document.hidden })
   const schedule = createTracerSchedule(state(), play, stop)
   const update = () => schedule.update(state())
-  const blur = () => queueMicrotask(update)
-  const move = () => { if (!moved) { moved = true; update() } }
-  const leave = () => { moved = false; update() }
-  for (const event of ['input', 'focusin']) box.addEventListener(event, update)
-  box.addEventListener('pointermove', move)
-  box.addEventListener('pointerleave', leave)
-  box.addEventListener('focusout', blur)
+  box.addEventListener('input', update)
   document.addEventListener('visibilitychange', update)
   reduced.addEventListener('change', update)
   light.addEventListener('change', stop)
@@ -91,10 +82,7 @@ export function attachAskTracer(box: HTMLFormElement) {
     update,
     dispose() {
       schedule.dispose(); observer.disconnect(); svg.remove()
-      for (const event of ['input', 'focusin']) box.removeEventListener(event, update)
-      box.removeEventListener('pointermove', move)
-      box.removeEventListener('pointerleave', leave)
-      box.removeEventListener('focusout', blur)
+      box.removeEventListener('input', update)
       document.removeEventListener('visibilitychange', update)
       reduced.removeEventListener('change', update)
       light.removeEventListener('change', stop)
