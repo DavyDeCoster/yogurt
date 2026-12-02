@@ -168,7 +168,9 @@ html.widget, .widget-pill[data-illustration] { --pill:#232326;--pill-ink:#F7F7FA
 }
 .widget-pill:focus-visible { outline: 2px solid var(--pill-accent); outline-offset: -3px; }
 .widget-retry { color:#FFB0BD; }
-.widget-morph { --row-center:20px;position:absolute;visibility:hidden;overflow:hidden;isolation:isolate;user-select:none;color:var(--pill-ink);cursor:default;border-radius:10px; }
+/* clip, not hidden: the transcript is wider than the card while it opens, and a hidden card could be scrolled
+   sideways by a click or focus then, sliding the logo and level bars out of the pill */
+.widget-morph { --row-center:20px;position:absolute;visibility:hidden;overflow:clip;isolation:isolate;user-select:none;color:var(--pill-ink);cursor:default;border-radius:10px; }
 .widget-morph[data-open=true] { --row-center:26px;cursor:grab;border-radius:16px; }
 .widget-details { position:absolute;left:0;right:0;top:0;z-index:2; }
 .widget-details>* { position:absolute;left:0;top:0;margin:0; }
